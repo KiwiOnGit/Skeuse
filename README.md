@@ -15,7 +15,7 @@ The iPhone SE (`n69`) never shipped with iOS 6. SkeuSE makes it boot and run the
 - **Userland:** iOS 6.1.4 root filesystem, prepared and tuned by `tools/prepare_se_rootfs.sh`, with a rebuilt dyld shared cache for 16K pages.
 - **Glue:** small daemons and shims, mostly in `tools/ondevice/`, that make 2026 hardware and servers talk to a 2013 operating system.
 
-Boot is tethered: the phone is put in DFU and `tools/boot_skeuse_se.sh` sends the patched iBSS/iBEC, DeviceTree, and kernelcache. **No Apple IPSWs, binaries, firmware, or proprietary assets are included in this repository** — you supply your own iOS 6.1.4 and iOS 10.2.1 IPSWs locally.
+Boot is tethered: the phone is put in DFU and `tools/boot_skeuse_se.sh` sends the patched iBSS/iBEC, DeviceTree, and kernelcache.
 
 ---
 
