@@ -28,3 +28,16 @@ Ownership without root: extract as the user onto an HFSX volume, then `patch_own
 ## Unverified
 - A full restore of this IPSW (ASR validation, "Fixing up /var" copying our seeded var, key bag step) has not been run on a phone.
 - `-TP` runs checkra1n's kpf on the installed kernel. It reports "Missing patch: ..." for tfp0/mach_traps/mac_mount/AMFI when its patterns are missing; our kernel is already patched, so kpf may refuse it. Fallback: `-X` + pongo handoff of the kernel, or swap `/System/Library/Caches/com.apple.kernelcaches/kernelcache` from the ramdisk (`tools/flash_skeuse_lwvm.sh` flow still works on a restored phone).
+
+## No-op kpf (avoid kpf vs our pre-patched kernel)
+`turdusra1n -T` loads `kpf_tethered` (checkra1n-style patchfinder, 92296 B, stripped; `command_register("kpf-tethered", ..., 0x7134)`); on a missing patch it panics. Our kernel is already patched, so:
+
+    tools/make_kpf_variants.py          # -> work/tm_mods/kpf_noop.bin (handler 0x7134 = `ret`, 4 bytes changed), from the user's own turdusra1n
+    ./bin/turdusra1n -TP <pteblock> -K work/tm_mods/kpf_noop.bin
+
+turdusra1n validates `-K` at startup (bogus file: "kpf_flag not found"); kpf_noop.bin is accepted. Whether `bootux` boots without kpf having run is unverified.
+
+Restore facts (from restored_external in the restore ramdisk): the kernel is written to `/System/Library/Caches/com.apple.kernelcaches/kernelcache` on the root (installation is skipped if that dir is missing; our root image has it), and `modify_fstab`/`fixup_var` run, so fstab is rewritten by the restore. A ramdisk-flashed phone (flash_skeuse_lwvm.sh) has no kernelcache file there until one is copied in.
+
+## Linux build path (not written, not tested)
+Same IPSW layout, different image step: create the GPT/EFI+HFSX image (the GPT writer in build_skeuse_ipsw.py is pure Python), format the HFSX partition with `mkfs.hfsplus -s` or xpwn `hfsplus`, populate with xpwn `hfsplus <img> addall/chown/chmod/symlink` from root.tar + data.tar (ownership comes from the tar, no root needed), convert to UDZO with xpwn `dmg build`, and add ASR checksums (Apple `asr imagescan` has no Linux equivalent; Legacy iOS Kit passes Apple's already-scanned dmg through, so a Linux path needs an ASR-compatible dmg writer or the IPSW built on a Mac). Open question before porting: whether the restore's ASR needs the scan metadata at all for a tethered `-o` restore.
