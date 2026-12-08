@@ -52,6 +52,22 @@ python3 "$REPO/tools/patch_dyld_4k.py" "$ROOTFS/usr/lib/dyld"
 echo "[3/6] Installing native Apple A9 GPU & SE hardware drivers from deploy/se_hardware/..."
 rsync -a "$REPO/deploy/se_hardware/" "$ROOTFS/"
 
+# Ensure N69.mtprops publishes DisablePowerForUILock=true for iOS 6 MultitouchSupport sleep/wake LDO power-cycling.
+MTPROPS="$ROOTFS/usr/share/firmware/multitouch/N69.mtprops"
+if [ -f "$MTPROPS" ]; then
+    python3 - "$MTPROPS" <<'PY'
+import plistlib, sys
+p = sys.argv[1]
+with open(p, "rb") as f:
+    d = plistlib.load(f)
+for v in d.values():
+    if isinstance(v, dict):
+        v["DisablePowerForUILock"] = True
+with open(p, "wb") as f:
+    plistlib.dump(d, f, fmt=plistlib.FMT_XML)
+PY
+fi
+
 # 3b. Hardware compositing (GPU M4, live on the phone since Dec 7): backboardd's QuartzCore renders through
 # OpenGLE1 (iOS 10 GLEngine) -> AppleMetalGLRenderer -> Metal -> AGXMetalA9. libSkeuSECompat fixes the
 echo "[3b/6] Enabling hardware compositing in backboardd..."

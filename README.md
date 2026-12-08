@@ -83,14 +83,21 @@ credits.md             third-party project attributions
 You need an iPhone SE (`iPhone8,4`), a Mac, and your own local iOS 6.1.4 (`iPhone5,1`) and iOS 10.2.1 (`iPhone8,4`) IPSWs.
 
 ```bash
-# 1. build the root filesystem and daemons
-tools/prepare_se_rootfs.sh
+# 1. build on-device daemons and compatibility library from source
 tools/build_compat.sh
+tools/ondevice/build.sh
+tools/ondevice/build_tlsd.sh
+tools/ondevice/webkit10_build.sh
+tools/ondevice/build_r21.sh
 
-# 2. put the phone in DFU, then boot (tethered)
-tools/boot_skeuse_se.sh <kernel-variant>
+# 2. prepare the iOS 6.1.4 root filesystem and build the full kernelcache (Camera + Cydia + Touch)
+tools/prepare_se_rootfs.sh
+tools/build_kernel_se.sh p33_touch --full
 
-# 3. SSH over USB
+# 3. put the phone in DFU, then boot (tethered)
+tools/boot_skeuse_se.sh p33_touch
+
+# 4. SSH over USB
 iproxy 2222 22
 ssh -o HostKeyAlgorithms=+ssh-rsa -p 2222 root@localhost
 ```

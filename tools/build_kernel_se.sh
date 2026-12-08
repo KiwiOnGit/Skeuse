@@ -33,8 +33,29 @@ FENCE_MS=""
 FENCE_QUIET=""
 DO_VSYNC=0
 DO_HALT=1
+DO_CAM=0
+DO_CYDIA=0
+DO_TOUCH=0
 while [ $# -gt 0 ]; do
     case "$1" in
+        --full)
+            DO_ARM64UL=1
+            ENABLE_GROUPS="${ENABLE_GROUPS:+${ENABLE_GROUPS},}aes_0x835,aes_bb8,aks_wrap,iosurf_accel,hw_jpeg,iomfb_gamma"
+            FENCE_MS="2"
+            FENCE_QUIET=quiet
+            DO_CAM=1
+            DO_CYDIA=1
+            DO_TOUCH=1
+            ;;
+        --cam)
+            DO_CAM=1
+            ;;
+        --cydia)
+            DO_CYDIA=1
+            ;;
+        --touch)
+            DO_TOUCH=1
+            ;;
         --aes)
             ENABLE_GROUPS="${ENABLE_GROUPS:+${ENABLE_GROUPS},}aes_0x835,aes_bb8,aks_wrap"
             ;;
@@ -120,6 +141,21 @@ if [ "$DO_VSYNC" = 1 ]; then
     echo "[2c/3] Applying patch_kernelcache_vsync.py (vsync notify on every vblank)..."
     python3 "$REPO/tools/patch_kernelcache_vsync.py" "$OUT_RAW" "${OUT_RAW}.vsync"
     mv "${OUT_RAW}.vsync" "$OUT_RAW"
+fi
+if [ "$DO_CAM" = 1 ]; then
+    echo "[2d/3] Applying patch_kernelcache_p29.py (Camera IOSurfaceAccelerator sel=4 + sel=0)..."
+    python3 "$REPO/tools/patch_kernelcache_p29.py" "$OUT_RAW" "${OUT_RAW}.p29"
+    mv "${OUT_RAW}.p29" "$OUT_RAW"
+fi
+if [ "$DO_CYDIA" = 1 ]; then
+    echo "[2e/3] Applying patch_kernelcache_p30.py (Cydia AMFI/Sandbox exec)..."
+    python3 "$REPO/tools/patch_kernelcache_p30.py" "$OUT_RAW" "${OUT_RAW}.p30"
+    mv "${OUT_RAW}.p30" "$OUT_RAW"
+fi
+if [ "$DO_TOUCH" = 1 ]; then
+    echo "[2f/3] Applying patch_kernelcache_p31_touch.py (Multitouch DisablePowerForUILock)..."
+    python3 "$REPO/tools/patch_kernelcache_p31_touch.py" "$OUT_RAW" "${OUT_RAW}.p31"
+    mv "${OUT_RAW}.p31" "$OUT_RAW"
 fi
 
 echo "[3/3] Packing LZSS + 49 KB KPP + IM4M -> $(basename "$OUT_IMG4")"
