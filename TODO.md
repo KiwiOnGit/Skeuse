@@ -445,3 +445,5 @@ Still open (not fixed anywhere yet):
 ## Dec 8: SkeuSE IPSW
 - [x] `tools/build_skeuse_ipsw.py` -> `work/ipsw/SkeuSE_iPhoneSE_iOS6_14D27.ipsw` (1.5 GB). turdus_merula `--ipsw-info` parses it; OS dmg has Apple's GPT map, clean `fsck_hfs`, all 56k owners verified. See docs/skeuse_ipsw.md.
 - [ ] Restore it on the phone (needs DFU) and check restore steps (ASR, fixup var), then `-TP` boot; kpf vs our patched kernel is the main unknown.
+- [x] `tools/make_kpf_variants.py` -> `work/tm_mods/kpf_noop.bin`; accepted by `turdusra1n -K` validation. [ ] On-device: `-TP <pte> -K kpf_noop.bin` with our kernelcache installed (IPSW restore installs it; ramdisk-flashed phone needs it copied to /System/Library/Caches/com.apple.kernelcaches/kernelcache).
+- [x] docs/activation_test_plan.md (gated plan; image still carries the old forced-Activated lockdownd patch: swap to stock + 3 fixes before the genuine test, user decision), docs/baseband_imei_notes.md, Linux IPSW path notes in docs/skeuse_ipsw.md. Dropped (user/safety): building a partial kpf from kpf_tethered's patches; the no-op kpf stays.

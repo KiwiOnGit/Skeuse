@@ -61,3 +61,6 @@ __pycache__/
 *.pyc
 .DS_Store
 .irecovery
+
+docs/activation_test_plan.md
+docs/baseband_imei_notes.md
