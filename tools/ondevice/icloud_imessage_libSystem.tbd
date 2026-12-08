@@ -1,0 +1,49 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /usr/lib/libSystem.B.dylib
+exports:
+  - targets: [ armv7s-ios ]
+    symbols:
+      - dyld_stub_binder
+      - _printf
+      - _puts
+      - _snprintf
+      - _fflush
+      - ___stdoutp
+      - _strcmp
+      - _strncmp
+      - _strlen
+      - _strstr
+      - _strchr
+      - _memcpy
+      - _memcmp
+      - _memset
+      - _malloc
+      - _free
+      - _open
+      - _read
+      - _lseek
+      - _close
+      - _access
+      - _dlopen
+      - _dlsym
+      - _dlclose
+      - _dlerror
+      - _bootstrap_port
+      - _bootstrap_look_up
+      - _mach_task_self_
+      - _mach_port_deallocate
+      - _getaddrinfo
+      - _freeaddrinfo
+      - _gai_strerror
+      - _socket
+      - _connect
+      - _setsockopt
+      - _send
+      - _recv
+      - ___error
+      - _strerror
+      - _time
+      - _gmtime
+...

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnableTransactions</key>
+	<true/>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>DYLD_INSERT_LIBRARIES</key>
+		<string>/usr/lib/libSkeuSESiri10Shim.dylib</string>
+	</dict>
+	<key>JetsamProperties</key>
+	<dict>
+		<key>JetsamMemoryLimit</key>
+		<integer>-1</integer>
+	</dict>
+	<key>Label</key>
+	<string>com.apple.assistantd10</string>
+	<key>MachServices</key>
+	<dict>
+		<key>com.apple.assistant10.analytics</key>
+		<true/>
+		<key>com.apple.assistant10.client</key>
+		<true/>
+		<key>com.apple.assistant10.dictation</key>
+		<true/>
+		<key>com.apple.assistant10.security</key>
+		<true/>
+		<key>com.apple.assistant10.settings</key>
+		<true/>
+		<key>com.apple.assistant10.sync</key>
+		<true/>
+		<key>com.apple.assistantd10.managedstorage</key>
+		<true/>
+		<key>com.apple.siri10.client_lite</key>
+		<true/>
+		<key>com.apple.siri10.contextcollector</key>
+		<true/>
+		<key>com.apple.siri10.external_request</key>
+		<true/>
+		<key>com.apple.siri10.vocabularyupdates</key>
+		<true/>
+	</dict>
+	<key>POSIXSpawnType</key>
+	<string>Interactive</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/skeuse_assistantd10</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/private/var/tmp/assistantd10.log</string>
+	<key>StandardOutPath</key>
+	<string>/private/var/tmp/assistantd10.log</string>
+	<key>ThrottleInterval</key>
+	<integer>0</integer>
+	<key>UserName</key>
+	<string>mobile</string>
+</dict>
+</plist>

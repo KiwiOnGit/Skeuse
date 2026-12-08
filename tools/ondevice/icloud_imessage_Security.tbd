@@ -1,0 +1,24 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /System/Library/Frameworks/Security.framework/Security
+exports:
+  - targets: [ armv7s-ios ]
+    symbols:
+      - _SSLCreateContext
+      - _SSLSetIOFuncs
+      - _SSLSetConnection
+      - _SSLSetPeerDomainName
+      - _SSLSetProtocolVersionMin
+      - _SSLSetProtocolVersionMax
+      - _SSLSetSessionOption
+      - _SSLHandshake
+      - _SSLGetNegotiatedProtocolVersion
+      - _SSLGetNegotiatedCipher
+      - _SSLCopyPeerTrust
+      - _SSLClose
+      - _SecTrustEvaluate
+      - _SecTrustGetCertificateCount
+      - _SecTrustGetCertificateAtIndex
+      - _SecCertificateCopySubjectSummary
+...

@@ -1,0 +1,1 @@
+DPkg::Post-Invoke { "[ ! -f /private/var/tmp/skeuse_no_jb_segalign ] && [ -x /usr/local/bin/jailbreak_compat_hook.sh ] && /usr/local/bin/jailbreak_compat_hook.sh || true"; };

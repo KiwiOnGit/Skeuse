@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Disabled</key>
+	<true/>
+	<key>EnableTransactions</key>
+	<true/>
+	<key>GroupName</key>
+	<string>mobile</string>
+	<key>Label</key>
+	<string>com.apple.adid</string>
+	<key>MachServices</key>
+	<dict>
+		<key>com.apple.adid</key>
+		<true/>
+	</dict>
+	<key>Program</key>
+	<string>/usr/libexec/skeuse_adid10</string>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardErrorPath</key>
+	<string>/private/var/mobile/Library/Logs/skeuse_adid10.log</string>
+	<key>UserName</key>
+	<string>mobile</string>
+</dict>
+</plist>

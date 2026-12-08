@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /usr/lib/libSystem.B.dylib
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _strstr, _atoi, _printf, _puts, _setvbuf, _strcmp, _sleep, _usleep, _fflush, ___stdoutp, dyld_stub_binder, _snprintf, _vsnprintf, _freopen, _open, _lseek, _read, _close, _malloc, _calloc, _free, _memcpy, _memcmp, _memset, _strncmp, _strlen, _mach_task_self_, _mach_absolute_time, _write, _dlopen, _dlsym, _dlerror, _pthread_create, _pthread_join, _pthread_mutex_init, _pthread_mutex_lock, _pthread_mutex_unlock, _pthread_mutex_destroy ]
+...

@@ -1,0 +1,9 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation
+current-version: 793
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _CFDictionaryCreateMutable, _CFDictionarySetValue, _CFErrorGetCode, _CFErrorGetDomain, _CFReadStreamCopyError, _CFReadStreamOpen, _CFReadStreamRead, _CFReadStreamSetProperty, _CFRelease, _CFStreamCreatePairWithSocketToHost, _CFStringCreateWithCString, _CFStringGetCString, _CFURLCreateWithString, _CFWriteStreamCopyError, _CFWriteStreamOpen, _CFWriteStreamSetProperty, _CFWriteStreamWrite, ___CFConstantStringClassReference, _kCFBooleanFalse, _kCFStreamPropertySocketSecurityLevel, _kCFStreamSocketSecurityLevelNegotiatedSSL, _kCFTypeDictionaryKeyCallBacks, _kCFTypeDictionaryValueCallBacks ]
+...

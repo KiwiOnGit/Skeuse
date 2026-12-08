@@ -1,0 +1,9 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /System/Library/Frameworks/CFNetwork.framework/CFNetwork
+current-version: 609.1.4
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _CFHTTPMessageCreateRequest, _CFReadStreamCreateForHTTPRequest, _kCFStreamPropertySSLSettings, _kCFStreamSSLValidatesCertificateChain ]
+...

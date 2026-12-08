@@ -1,0 +1,10 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation
+exports:
+  - targets: [ armv7s-ios ]
+    symbols:
+      - _CFRelease
+      - _CFStringGetCString
+...

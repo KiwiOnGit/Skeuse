@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.skeuse.webkit2d</string>
+	<key>Disabled</key>
+	<true/>
+	<key>UserName</key>
+	<string>mobile</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/webkit2_webd</string>
+		<string>--mode=webkit10</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>5</integer>
+	<key>JetsamProperties</key>
+	<dict>
+		<key>JetsamPriority</key>
+		<integer>10</integer>
+		<key>JetsamMemoryLimit</key>
+		<integer>128</integer>
+	</dict>
+	<key>StandardErrorPath</key>
+	<string>/private/var/mobile/Library/Caches/webkit2_webd.log</string>
+</dict>
+</plist>

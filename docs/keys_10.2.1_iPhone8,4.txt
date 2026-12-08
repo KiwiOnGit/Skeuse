@@ -1,0 +1,51 @@
+{{keys
+ | Version               = 10.2.1 beta 4 and 10.2.1
+ | Build                 = 14D27
+ | Device                = iPhone8,4
+ | Codename              = Dubois
+ | Baseband              = 5.32.00
+ | DownloadURL           = http://appldnld.apple.com/ios10.2.1/031-96769-20170112-61558B4E-D81D-11E6-9610-F301D55B5B9D/iPhoneSE_10.2.1_14D27_Restore.ipsw
+
+ | Model                 = N69AP
+ | Model2                = N69uAP
+
+ | iBEC                  = iBEC.n69.RELEASE.im4p
+ | iBECIV                = 0700172182449cf9c097aa8bdd8bb6f4
+ | iBECKey               = bf4a85b565a4e4cdabd57d8b23084fd7f4093fe0a30750909a3ece298a8a4e34
+
+ | iBEC2                 = iBEC.n69u.RELEASE.im4p
+ | iBEC2IV               = 937fe7877a9f94745408e5f59dde673f
+ | iBEC2Key              = b04292ce00eeb181825419080f8af8db6d2dbc4e6811e0007c0b21bb28ce85d1
+
+ | iBoot                 = iBoot.n69.RELEASE.im4p
+ | iBootIV               = 6d5c1d3e3470e0f623d7b102850156e8
+ | iBootKey              = 49e7f4c38d14dce29cbbf0f25840a2a83f31acff586852a7eef81ffe8de720e5
+
+ | iBoot2                = iBoot.n69u.RELEASE.im4p
+ | iBoot2IV              = ddc794afe5bab92190c292b000bb7cc7
+ | iBoot2Key             = 9a8a894915fcecc5b294ce4943bdb276a9272482ce80f32578c06e98593de606
+
+ | iBSS                  = iBSS.n69.RELEASE.im4p
+ | iBSSIV                = 5f703c9798e48765a6173cc2f1db729c
+ | iBSSKey               = 75c3fe2b37b161fd626f65c8019904c3aa3ae95518a84a185597064757e4b6ab
+
+ | iBSS2                 = iBSS.n69u.RELEASE.im4p
+ | iBSS2IV               = d2e374530f59f16a990cf1e5c2f8ea14
+ | iBSS2Key              = e7fe89c46b5dd81dc6fb48f01911b2297bca89b8926ec99b7aaabc44462cb438
+
+ | LLB                   = LLB.n69.RELEASE.im4p
+ | LLBIV                 = 68ec855f9c2355f86b455a1dac5833cf
+ | LLBKey                = 541f995a78de0eeafd7a1d70747ff4103a5cd59424952566489aa1c73d30ca5d
+
+ | LLB2                  = LLB.n69u.RELEASE.im4p
+ | LLB2IV                = 52043bdcea08f0104e3617747ba9b6ee
+ | LLB2Key               = 4dfef35c46c4ec310ac70a0f0f99d42920870700adf773a4a2b6c92381fdc888
+
+ | SEPFirmware           = sep-firmware.n69.RELEASE.im4p
+ | SEPFirmwareIV         = 09301d5ba6b5570e0009829988be1b98
+ | SEPFirmwareKey        = 3f55a24eaa192367a5422cf0ffced845aba12c89d3bb760f71ec587de92259e8
+
+ | SEPFirmware2          = sep-firmware.n69u.RELEASE.im4p
+ | SEPFirmware2IV        = 26671167f1416778f882a0dd5de62730
+ | SEPFirmware2Key       = 12f163a5903d043ec0358700984c10888784caaceb241009fef47633ec699e44
+}}
