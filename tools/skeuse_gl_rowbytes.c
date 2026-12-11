@@ -23,6 +23,17 @@
 #include <string.h>
 #include <stdlib.h>
 #include <syslog.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <stdio.h>
+
+/* diagnostics: /private/var/tmp/skeuse_glrb.log (install result, first 60 non-8-bit texture uploads). Off: skeuse_no_glrblog */
+static void glrb_log(const char *fmt, unsigned a, unsigned b, unsigned c, unsigned d) {
+    static int n; if (n >= 80 || access("/private/var/tmp/skeuse_no_glrblog", F_OK) == 0) return; n++;
+    char t[200]; int k = snprintf(t, sizeof t, "pid=%d ", (int)getpid()); k += snprintf(t + k, sizeof t - k, fmt, a, b, c, d);
+    if (k < (int)sizeof t - 1) t[k++] = '\n';
+    int fd = open("/private/var/tmp/skeuse_glrb.log", O_WRONLY | O_CREAT | O_APPEND, 0666); if (fd >= 0) { write(fd, t, k); close(fd); }
+}
 
 struct mach_header;
 extern uint32_t _dyld_image_count(void);
@@ -132,6 +143,12 @@ static void ps_common(pixel_store_fn orig, void *gc, uint32_t pname, int32_t par
 #define PS(n) static void ps##n(void *gc, uint32_t p, int32_t v) { ps_common(g_ps[n], gc, p, v); }
 PS(0) PS(1)
 
+/* iOS 6 QuartzCore uploads xRGB1555 layer bitmaps (Photos/Settings thumbnails) either as 1_5_5_5_REV (0x8366) or, seen live
+ * Dec 11, as GL_BGRA + UNSIGNED_SHORT_5_5_5_1 (0x8034, not a valid GL pair; same little-endian xRGB1555 data). */
+static int is_1555(uint32_t f, uint32_t ty) {
+    return (ty == 0x8366 && (f == 0x80E1 || f == 0x1908 || f == 0x1907)) || (ty == 0x8034 && f == 0x80E1);
+}
+
 /* Expand GL_BGRA / GL_RGBA / GL_RGB + GL_UNSIGNED_SHORT_1_5_5_5_REV (0x8366, iOS 6 xRGB1555
  * / A1R5G5B5 such as Photos.app 158x158.ithmb thumbnails) -> BGRA8888 (0x80E1 + 0x1401).
  * iOS 10 GLEngin1 / AppleMetalGLRenderer does not support 1_5_5_5_REV and misinterprets the
@@ -184,7 +201,8 @@ static void *expand_1555_rev_to_bgra8(void *gc, int32_t w, int32_t h, int32_t if
         uint32_t border, uint32_t f, uint32_t ty, const void *px) { \
     uint64_t t0 = skeuse_prof_now(); \
     void *c = NULL; \
-    if (ty == 0x8366 && (f == 0x80E1 || f == 0x1908 || f == 0x1907)) { \
+    if (ty != 0x1401) glrb_log("texImage ifmt=%#x f=%#x type=%#x wh=%#x", ifmt, f, ty, (unsigned)w << 16 | (unsigned)h); \
+    if (is_1555(f, ty)) { \
         c = expand_1555_rev_to_bgra8(gc, w, h, ifmt, px); \
         if (c || !px) { ifmt = 0x1908; f = 0x80E1; ty = 0x1401; } \
     } else { \
@@ -197,7 +215,8 @@ static void *expand_1555_rev_to_bgra8(void *gc, int32_t w, int32_t h, int32_t if
         uint32_t f, uint32_t ty, const void *px) { \
     uint64_t t0 = skeuse_prof_now(); \
     void *c = NULL; \
-    if (ty == 0x8366 && (f == 0x80E1 || f == 0x1908 || f == 0x1907)) { \
+    if (ty != 0x1401) glrb_log("texSub f=%#x type=%#x wh=%#x %u", f, ty, (unsigned)w << 16 | (unsigned)h, 0); \
+    if (is_1555(f, ty)) { \
         c = expand_1555_rev_to_bgra8(gc, w, h, 0x1908, px); \
         if (c || !px) { f = 0x80E1; ty = 0x1401; } \
     } else { \
@@ -279,6 +298,7 @@ static void on_add_image(const struct mach_header *mh, intptr_t slide) {
     }
     done = 1;
     syslog(LOG_NOTICE, "skeuse_gl_rowbytes: GL_APPLE_row_bytes enabled in GLEngin1 (%u slots)", (unsigned)n);
+    glrb_log("INSTALLED %u slots slide=%#x", (unsigned)n, (unsigned)slide, 0, 0);
 }
 
 __attribute__((constructor))

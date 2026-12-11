@@ -33,6 +33,7 @@
 #include <dirent.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <mach-o/dyld.h>
 
 typedef const void *CFTypeRef;
@@ -131,6 +132,7 @@ static int filter_ok(CFTypeRef plist) {
 }
 
 static char g_marker[200];
+static void rm_marker(void) { unlink(g_marker); }
 static void *clear_marker(void *a) { (void)a; sleep(20); unlink(g_marker); return NULL; }
 
 /* tweaks that must not load here: MobileSafety shows "SpringBoard crashed, safe mode" whenever Substrate's own bootstrap
@@ -184,9 +186,12 @@ static void skeuse_tweaks_init(void) {
     snprintf(g_marker, sizeof g_marker, "/private/var/tmp/skeuse_tweaks_loading.%s", prog);
     int strikes = 0, fd = open(g_marker, O_RDONLY);
     if (fd >= 0) { char c = 0; if (read(fd, &c, 1) == 1) strikes = c - '0'; close(fd); }
-    if (strikes >= 2) { tlog("SAFE MODE: died %s times right after loading tweaks; loading none", "twice", ""); unlink(g_marker); return; }
+    struct stat sb;
+    if (strikes && (stat(g_marker, &sb) || time(NULL) - sb.st_mtime > 25)) strikes = 0;   /* survived last time: not a crash loop */
+    if (strikes >= 3) { tlog("SAFE MODE: died %s times right after loading tweaks; loading none", "twice", ""); unlink(g_marker); return; }
     fd = open(g_marker, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd >= 0) { char c = '0' + strikes + 1; write(fd, &c, 1); close(fd); }
+    atexit(rm_marker);   /* clean exits (user quits the app) never count as strikes */
     pthread_t th; if (!pthread_create(&th, NULL, clear_marker, NULL)) pthread_detach(th);
 
     void *ms = dlopen("/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate", RTLD_NOW | RTLD_GLOBAL);
