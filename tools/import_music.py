@@ -29,7 +29,7 @@ def main(folder):
     for n in ('MediaLibrary.sqlitedb', 'MediaLibrary.sqlitedb-wal', 'MediaLibrary.sqlitedb-shm'):
         with open(f'{tmp}/{n}', 'wb') as o: subprocess.run(SSH + [f'cat {ML}/iTunes/{n} 2>/dev/null'], stdout=o)
     db = sqlite3.connect(f'{tmp}/MediaLibrary.sqlitedb')
-    db.execute('PRAGMA wal_checkpoint(TRUNCATE)'); db.execute('PRAGMA journal_mode=DELETE')
+    db.execute('PRAGMA wal_checkpoint(TRUNCATE)'); db.execute('PRAGMA journal_mode=WAL')
     if os.environ.get('RESET'):
         for t in ('item','item_extra','item_stats','item_search','album','item_artist','album_artist','genre','sort_map','location_kind'): db.execute(f'delete from {t}')
         sh(f'rm -rf {ML}/Music/F*')
