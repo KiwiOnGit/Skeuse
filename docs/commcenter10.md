@@ -1,0 +1,52 @@
+# iOS 10.2.1 CommCenter on SkeuSE (APPROACHES.md section 13 A)
+
+Why: iOS 6 `CommCenterLite` is modem-less, so lockdownd's baseband queries failed (`1.45`) and Setup could not activate. iOS 10's CommCenter drives the Mav10 itself.
+
+**Status (Dec 10): works.** CommCenter10 replaces CommCenterLite, boots the modem (ABM), reads IMEI/MEID, SIM ready, registers (emergency-only until activated). iOS 6 lockdownd gets `BasebandStatus = BBInfoAvailable`, baseband version, IMEI/MEID/ICCID/IMSI/chip ID/master key hash, postponement status `Ready` (check: `/usr/libexec/skeuse_ldval`, prints identifiers as `<present>`).
+
+## Pieces
+- `deploy/commcenter10/usr/libexec/skeuse_commcenter10`: stock 14D27 `CommCenter`, `LC_LOAD_DYLINKER /usr/lib/dyld64`, plus `LC_LOAD_DYLIB /usr/lib/libSkeuSECC10Shim.dylib`, signed with its own entitlements. Built by `tools/ondevice/cc10_build.sh` (uses `tools/ondevice/macho64_relink.py`).
+- `libSkeuSECC10Shim.dylib` (`tools/ondevice/cc10_shim.c`): os_log decoder and arm64 crash backtraces to `/var/tmp/cc10.log` (rotates to `.old` at 16 MB; os_log goes nowhere under iOS 6; the 32-bit ReportCrash crashes on arm64 reports). `__interpose` misses calls made inside the shared cache, so `_os_log_impl` itself gets a trampoline (whole process, ABM/ctu loggers included). Translates iOS 6 CoreTelephony request names (`kPostponemenGetStatus` [sic] -> `kPostponementGetStatus`, `kPostponementIssueTicket` -> `kPostponementSetTicket`) via `xpc_string_get_string_ptr`, logged as `R ...`. Logs every `notify_*` result; a failed registration gets a placeholder token (marked `FALLBACK`).
+- `skeuse_xpc6launch <prog>` (`tools/ondevice/skeuse_xpc6launch.c`, armv7s): launchd v2 -> iOS 6 translator. iOS 10 libxpc sends XPC-pipe dictionaries (`!CPX` v5, msgh_id 0x10000000) to the bootstrap port; iOS 6 launchd only speaks vproc MIG. The launcher gives the child a proxy bootstrap port (inherited across fork/exec) and answers with native iOS 6 calls:
+  - `subsystem 5 routine 207` (`bootstrap_look_up3`) and `subsystem 3 routine 0x324` (XPC mach-service lookup) -> `bootstrap_look_up`, reply `{error, port: send}`.
+  - `subsystem 3 routine 0x325` / `5/205` (check-in) -> `bootstrap_check_in`, reply `{error, port: recv}`.
+  - Anything else: logged with the full dict, ENOTSUP. `touch /var/tmp/xpc6_trace` dumps every request. Log: `/var/tmp/xpc6launch.log`.
+- `tools/ondevice/cc10_install.sh <ssh socket>`: installs `deploy/commcenter10` on a booted phone. The tree also carries iOS 10's `Symptoms.framework` bundle (CoreData model `SymptomAnalytics.momd`; without it CommCenter throws `Cannot create an NSPersistentStoreCoordinator with a nil model`) and iOS 10's carrier bundles. Every bundle iOS 10 also ships replaces the iOS 6 folder whole: iOS 10 verifies bundles against `signatures/` and leftover iOS 6 `overrides_N41_N42.*` files make it fail; with no valid `Default.bundle` it logs "we now have to brick the phone". iOS 6 originals in `/var/root/carrierbundles_ios6.tar`.
+- The shim also logs `CarrierBundleUtilities` (`CBSignUtilityLogger`) messages and `SecKeyRawVerify` results as `CB ...`.
+- `tools/patch_dsc64_xpc6.py`: libxpc's `_xpc_domain_routine` aborts ("bootstrap port must lead to PID 1") unless the reply's audit token says pid 1 / euid 0. NOPs the two checks (`0x18074c9e4`, `0x18074c9ec`) in `dyld_shared_cache_arm64` and rewrites that page's SHA-1 slot in the cache CodeDirectory. Applied by `prepare_se_rootfs.sh`, to the staging rootfs, and on the phone (originals in `/var/root/dsc_xpc6.orig.*`). Takes effect only after a reboot: the shared region mapped at boot keeps the old page (`dsc_peek` still showed `01 04 00 54` live).
+- XPC wire version: iOS 6 libxpc sends and accepts only version 3, iOS 10 only 5; the object encoding is the same (captured with `skeuse_ctping -`). Every iOS 6 message to CommCenter10 was dropped (lockdownd: `_CTServerConnectionCopyPostponementStatus() error: 1.5`, `radio not responding`). `patch_dsc64_xpc6.py` also turns `ccmp w12,#5` at `0x1807469b4` into `ccmp w12,w12`; `patch_dyld_cache_16k.py` round 15 turns `cmpne r3,#3` at `0x393a0230` into `cmpne r3,r3`. Staging and phone (originals `/var/root/dsc_xpcver.orig.*`, `/var/root/dsc6_xpcver.orig`). The armv7s write was live at once; until a reboot maps the patched arm64 page, the shim makes the same change in memory (`--- xpc wire v3`).
+- `skeuse_cfprefsd10` (`com.skeuse.cfprefsd10.plist`, label `com.apple.cfprefsd.xpc.daemon`): iOS 10 cfprefsd under skeuse_xpc6launch. iOS 6 has none, and without it CommCenter's preferences (postponement ticket included) were "non-persistent". Built by cc10_build.sh.
+- `tools/ondevice/lockdownd.ent.plist`: CommCenter10 serves only clients with `com.apple.CommCenter.fine-grained` entitlements; lockdownd gets iOS 10 lockdownd's `[spi, identity]` (prepare_se_rootfs 5b3, `ldid -S`; phone original `/var/root/lockdownd.orig`).
+- Install: `prepare_se_rootfs.sh` 5b4 copies `deploy/commcenter10`, installs `skeuse_xpc6launch`, and parks `com.apple.CommCenterLite`, `com.skeuse.bbd`, `com.skeuse.sahara` in `.skeuse_backup/disabled_daemons` (CommCenter10's ABM boots the modem; bbd's AppleBaseband client would lock it out). Same on the phone. `cc10_install.sh` for a live phone.
+- skeuse_xpc6launch: forwards SIGTERM/INT/HUP to the child; after 8 failed lookups of one name it answers that name after 2 s (IDS lookups spun at ~75k, load 30).
+
+## Findings so far (Dec 10, live, no proxy)
+- Under plain dyld64 CommCenter initialises most subsystems (BB mode `kIdle -> kInit`, SIM, `Initial activation state is: Not Activated`) once notify failures are tolerated.
+- Every `notify_*` fails with 1000000: libnotify can't look up `com.apple.system.notification_center` through iOS 10 libxpc. Same cause as the XPC failures; the proxy fixes it.
+- Services it looks up: `com.apple.commcenter.mobile-helper` / `root-helper` (iOS 6 CommCenterMobileHelper/RootHelper are there), `com.apple.identityservicesd.embedded.auth`, `basebandd.xpc`, `awdd`, `locationd.registration`, `cfprefsd.daemon`, `logd`, ... iOS 6 names that exist resolve; iOS 10-only ones (logd, cfprefsd.daemon, awdd, basebandd) will need stubs or to be optional.
+- It must replace `CommCenterLite` (same `com.apple.commcenter*` names) before check-in can succeed.
+
+## Through the proxy (Dec 10, after reboot, libxpc patch live)
+- Lookups now work (`com.apple.system.notification_center`, securityd, cfprefsd-less prefs, mobile-helper ...); notify registrations return 0. iOS 10-only services still 1102 (`logd`, `cfprefsd.daemon`, `mobileactivationd`, `basebandd.xpc`, `nehelper`, `identityservicesd.embedded.auth`, `WirelessCoexManager`).
+- Unhandled: `subsystem 5 routine 204/206` for `com.apple.CommCenter.lasd` (CFMessagePort `bootstrap_register` / its lookup) -> "Could not create local port".
+- With Symptoms + iOS 10 carrier bundles: 0 bundle verification failures, `Default.bundle` matched, `CommCenter Init: complete`, `Operating mode kOnline`, `Baseband mode kBooted`.
+- But no QMI reaches the modem: `MEID(ready=0) and IMEI(ready=0)`, "Telephony daemon has crashed!", and `TelephonyBasebandController` `get reset` / `powercycle modem` / `power on` fail `0xe00002c5`: skeuse_bbd holds AppleBaseband's exclusive client.
+- CommCenter links iOS 10's own baseband stack (`AppleBasebandManager`, `libBBUpdaterDynamic`, `libTelephonyBasebandDynamic`): on iOS 10 it owns the modem and boots it itself. Test with skeuse_bbd unloaded: modem dropped to `9008`, CommCenter still reported `kBooted` and did not boot it (its ABM/BBUpdater logs go through ctu's logger, not os_log, so they are not captured yet). `skeuse_sahara --boot` brought the modem back.
+
+## Fixed after the proxy (Dec 10)
+- ABM boots the modem itself once it holds AppleBaseband and its services check in: with bbd and sahara unloaded the modem reaches `9011`. Needed iOS 10's `IOUSBHostFamily.kext/PlugIns/IOUSBLib.bundle` (QMI over USB; `dlopen IOUSBLib 0x0` before).
+- `bootstrap_check_in` returned 1100 while orphaned CommCenter10 children from manual runs held the names; run only as the launchd job.
+
+## iOS 10 activation stack (Dec 10)
+mobileactivationd10 needs more iOS 10 daemons, each a launchd job under `skeuse_xpc6launch` (which remaps `com.apple.securityd` -> `com.skeuse.securityd10`, `fairplayd[.versioned]` -> `com.skeuse.fairplayd10`, `com.apple.unfreed` -> `com.skeuse.fairplayd10.unfreed`):
+- `skeuse_securityd10` (`CFFIXED_USER_HOME=/private/var/skeuse/securityd10`): iOS 10 Security can't use iOS 6 securityd. It stores the UIK; it returned -25291/-25300 only while mobileactivationd10 was stale. Restart both jobs after changing either.
+- `skeuse_fairplayd10` (fairplayd.H2): binds imports with addends, so `DYLD_INTERPOSE` never matches. `libSkeuSEFairPlay10.dylib` patches the GOT slots (`tools/macho_binds.py` lists them), redirects SystemVersion.plist to `/usr/share/skeuse/SystemVersion10.plist` and the container path to `/private/var/skeuse/containers/<id>` (made by xpc6launch). Check-in arrives as launchd routine `5/206`, handled like `5/205`.
+- `libSkeuSEContainer10.dylib`, `libSkeuSELog10.dylib` (`cc10_shim.c -DLOG_ONLY`, os_log capture; link it with `macho64_relink.py`, `DYLD_INSERT_LIBRARIES` is ignored; log path from `SKEUSE_SHIM_LOG`).
+- xpc wire v3/v5 patches in both caches; drive with `skeuse_sahara --mad state|info|tunnel1|tunnel1act|activate`; send with `tools/activation_post.sh`.
+
+Result: `--mad info` returns a complete FairPlay-signed ActivationInfo (cert chain, signature, baseband, UIK/RK certs); `tunnel1` builds the drmHandshake. Apple answers a drmHandshake 200 only with the CollectionBlob stripped (full blob -> 500, even with the signature broken/pcrt removed, so it is not a content check we control; the 400 for no signature shows it is parsed). deviceActivation with the signed info returns "Activation Error" (a corrupted FairPlaySignature returns "Verification Failed", so the signature verifies). Open: why Apple declines this unit.
+
+## Next
+1. Activation: iOS 6 lockdownd still has no FairPlay/cesm device certificate (`create_cesm_context`, `extract_cesm_certificate: -42032`); the iOS 10 mobileactivationd route needs `com.apple.mobileactivationd` (1102 now). 
+2. `5/204`/`5/206` (lasd CFMessagePort) in skeuse_xpc6launch; iOS 10-only services still 1102 (`logd`, `nehelper`, `identityservicesd`, `mobilegestalt.xpc`, callkit).
+3. Unverified across a reboot: the patched arm64 cache, the parked daemons, cfprefsd10 at boot.

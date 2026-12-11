@@ -22,25 +22,29 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TM="${TM_DIR:-$(ls -d "$HOME"/Downloads/turdus_m3rula_*/ | head -1)}"; TM="${TM%/}"
 IPSW="${IPSW:-$ROOT/work/ipsw/SkeuSE_iPhoneSE_iOS6_14D27.ipsw}"
-KPF="${KPF:-$ROOT/work/tm_mods/kpf_noop.bin}"
+[ "${KPF-x}" = default ] && KPF= || KPF="${KPF:-$ROOT/work/tm_mods/kpf_noop.bin}"   # KPF=default -> turdusra1n's own kpf
+# -V sends pongo "xfb" (framebuffer) so the kernel can draw on screen; without it the screen stays on the pongo log. VERBOSE="" disables.
+# noop kpf leaves AMFI on, which SIGKILLs the iOS 6 init; these args are what every working boot used.
+BOOTARGS="${BOOTARGS:-debug=0x14e wdt=-1 amfi_get_out_of_my_way=1 cs_enforcement_disable=1}"
 ECID=7153268442800678
 LOG="$ROOT/work/logs"; mkdir -p "$LOG"; TS=$(date +%H%M%S)
 cd "$TM"
+# script(1) gives turdusra1n a pty: live output (piped through tee it was buffered and lost on Ctrl-C).
 dfu() { read -r -p ">> Put the phone in DFU, then press Enter: " _; }
 stage_restore() {
-  dfu; ./bin/turdusra1n -D 2>&1 | tee "$LOG/$TS-1-pwn.log"
+  dfu; script -q "$LOG/$TS-1-pwn.log" ./bin/turdusra1n -D
   SHC="block/${ECID}-iPhone8,4-10.2.1-restore-shcblock2.bin"
   [ -f "$SHC" ] || { echo "no $SHC: run ./bin/turdus_merula --get-shcblock <ipsw> first"; return 1; }
-  ./bin/turdus_merula -o --load-shcblock "$SHC" "$IPSW" 2>&1 | tee "$LOG/$TS-2-restore.log"
+  script -q "$LOG/$TS-2-restore.log" ./bin/turdus_merula -o --load-shcblock "$SHC" "$IPSW"
 }
 stage_blocks() {
-  dfu; ./bin/turdusra1n -g 2>&1 | tee "$LOG/$TS-3-shc.log"
+  dfu; script -q "$LOG/$TS-3-shc.log" ./bin/turdusra1n -g
   SHC=$(ls -t block/${ECID}-iPhone8,4-current-shcblock2.bin | head -1)
-  dfu; ./bin/turdusra1n -g -i "image4/${ECID}-iPhone8,4-signed-SEP.img4" -C "$SHC" 2>&1 | tee "$LOG/$TS-4-pte.log"
+  dfu; script -q "$LOG/$TS-4-pte.log" ./bin/turdusra1n -g -i "image4/${ECID}-iPhone8,4-signed-SEP.img4" -C "$SHC"
 }
 stage_boot() {
   PTE=$(ls -t block/${ECID}-iPhone8,4-current-pteblock2.bin | head -1)
-  dfu; ./bin/turdusra1n -TP "$PTE" -K "$KPF" -V 2>&1 | tee "$LOG/$TS-5-boot.log"
+  dfu; script -q "$LOG/$TS-5-boot.log" ./bin/turdusra1n -TP "$PTE" ${KPF:+-K "$KPF"} ${VERBOSE--V} -e "$BOOTARGS"
 }
 case "${1:-all}" in
   restore) stage_restore;; blocks) stage_blocks;; boot) stage_boot;;

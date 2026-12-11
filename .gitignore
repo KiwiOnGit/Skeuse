@@ -25,6 +25,11 @@ deploy/icloud_imessage/usr/
 deploy/jailbreak_compat/usr/local/bin/jailbreak_compat_segalign
 deploy/jailbreak_compat/usr/local/bin/jailbreak_compat_segalign32
 deploy/r21c_ctshim/*.dylib
+deploy/commcenter10/usr/
+deploy/commcenter10/System/Library/Carrier Bundles/
+deploy/commcenter10/System/Library/PrivateFrameworks/
+deploy/commcenter10/System/Library/Extensions/
+deploy/imessage/System/Library/PrivateFrameworks/
 
 # Build artifacts, compiled binaries, and backups
 *.o

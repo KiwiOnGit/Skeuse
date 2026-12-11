@@ -250,7 +250,8 @@ fi
 # r27: iOS 10.2.1 arm64 iMessage / Activation helpers (adid10 + mobileactivationd10, Disabled=true until SEP/BB ready)
 if [ -d "$REPO/deploy/imessage" ]; then
     install -d -m 755 "$ROOTFS/private/var/mobile/Library/Caches/com.apple.adid" \
-                      "$ROOTFS/private/var/mobile/Library/Caches/com.apple.mobileactivationd"
+                      "$ROOTFS/private/var/mobile/Library/Caches/com.apple.mobileactivationd/Library" \
+                      "$ROOTFS/private/var/mobile/Library/Caches/com.apple.mobileactivationd/systemgroup.com.apple.regulatory_images/Library"
     [ -f "$REPO/deploy/imessage/usr/lib/libSkeuSEAdidShim.dylib" ] && \
         install -m 755 "$REPO/deploy/imessage/usr/lib/libSkeuSEAdidShim.dylib" "$ROOTFS/usr/lib/"
     [ -f "$REPO/deploy/imessage/usr/lib/libSkeuSEMobileActivation10Shim.dylib" ] && \
@@ -413,6 +414,78 @@ if [ -f "$REPO/work/se_staging_rootfs/System/Library/LaunchDaemons/com.skeuse.ao
     chmod 0644 "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.aoploader.plist"
 fi
 
+# 3j2. Live 10.2.1 SEP loader (loads /usr/standalone/firmware/sep-firmware.img4 into AppleSEPManager
+#      and initializes /private/var/keybags/systembag.kb in AppleKeyStore). Without it every AppleKeyStore
+#      call (securityd, keybagd) blocks, lockdownd waits on securityd, backboardd on lockdownd: no UI.
+SEPL="$REPO/tools/ondevice/out/skeuse_seploader"
+if [ -f "$SEPL" ]; then
+    echo "[3j2/6] Installing skeuse_seploader & com.skeuse.seploader.plist..."
+    install -m 0755 "$SEPL" "$ROOTFS/usr/libexec/skeuse_seploader"
+    cat << 'PLIST' > "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.seploader.plist"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.skeuse.seploader</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/skeuse_seploader</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/var/log/skeuse_seploader.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/skeuse_seploader.log</string>
+</dict>
+</plist>
+PLIST
+    chmod 0644 "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.seploader.plist"
+    # keybagd reboots the phone if systembag.kb is missing or unreadable, so skeuse_seploader starts it
+    # (launchctl load) after the SEP is up and MKBKeyBagCreateSystem has made the bag.
+    KB="$ROOTFS/System/Library/LaunchDaemons/com.apple.mobile.keybagd.plist"
+    install -d "$ROOTFS/System/Library/SkeuSELaunchDaemons"
+    [ -f "$KB" ] && mv "$KB" "$ROOTFS/System/Library/SkeuSELaunchDaemons/"
+fi
+
+# 3j3. Mav10 Qualcomm MDM9625M Sahara baseband loader + QMI DMS/UIM info exporter.
+SAHARA_BIN="$REPO/tools/ondevice/out/skeuse_sahara"
+if [ -f "$SAHARA_BIN" ]; then
+    echo "[3j3/6] Installing skeuse_sahara & com.skeuse.sahara.plist..."
+    install -m 0755 "$SAHARA_BIN" "$ROOTFS/usr/libexec/skeuse_sahara"
+    cat << 'PLIST' > "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.sahara.plist"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.skeuse.sahara</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/skeuse_sahara</string>
+		<string>--boot</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/var/log/skeuse_sahara.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/skeuse_sahara.log</string>
+</dict>
+</plist>
+PLIST
+    chmod 0644 "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.sahara.plist"
+fi
+if [ -f "$REPO/deploy/imessage/etc/ssl/apple_root_ca.der" ]; then
+    mkdir -p "$ROOTFS/etc/ssl"
+    install -m 0644 "$REPO/deploy/imessage/etc/ssl/apple_root_ca.der" "$ROOTFS/etc/ssl/apple_root_ca.der"
+fi
+if [ -f "$REPO/deploy/imessage/usr/libexec/skeuse_akd10" ] && [ -f "$REPO/deploy/imessage/usr/lib/libSkeuSEAkd10Shim.dylib" ]; then
+    install -m 0755 "$REPO/deploy/imessage/usr/libexec/skeuse_akd10" "$ROOTFS/usr/libexec/skeuse_akd10"
+    install -m 0755 "$REPO/deploy/imessage/usr/lib/libSkeuSEAkd10Shim.dylib" "$ROOTFS/usr/lib/libSkeuSEAkd10Shim.dylib"
+fi
+
 # 3k. Camera Milestone 2 (Round 10): extract Poseidon H8 ISP firmware (adc-poseidon.bin) and all
 #     8 N69 sensor setfiles (5x IMX247 rear + 3x OV9762 front) from iOS 10 rootfs into
 #     /System/Library/MediaCapture/H6ISP/ so H6ISP.mediacapture works on every n69ap/n69uap.
@@ -550,9 +623,10 @@ done
 PBP="$ROOTFS/private/var/mobile/Library/Preferences/com.apple.purplebuddy.plist"
 /usr/libexec/PlistBuddy -c "Delete :SetupVersion" "$PBP" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :SetupVersion integer 3" "$PBP"
+# Setup.app must run and attempt activation itself, so the setup-done flags stay false.
 for key in SetupDone SetupFinishedAllSteps AssistantPresented; do
-    /usr/libexec/PlistBuddy -c "Set :$key true" "$PBP" 2>/dev/null \
-        || /usr/libexec/PlistBuddy -c "Add :$key bool true" "$PBP"
+    /usr/libexec/PlistBuddy -c "Set :$key false" "$PBP" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :$key bool false" "$PBP"
 done
 chmod 0644 "$PBP"
 ADDLANG="$ROOTFS/System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist"
@@ -568,6 +642,34 @@ if [ -d "$(dirname "$ADDLANG")" ] && [ ! -f "$ADDLANG" ]; then
 </plist>
 EOF
     chmod 0644 "$ADDLANG"
+fi
+
+# 5b2. lockdownd: keep stock should_hactivate (0x1aeae = 02 46). The old 01 22 hacktivation bypass
+#      made Setup.app report "Activated" without activating; Setup.app now attempts activation itself.
+LD="$ROOTFS/usr/libexec/lockdownd"
+if [ "$(xxd -p -s 0x1aeae -l 2 "$LD")" = "0122" ]; then
+    printf '\x02\x46' | dd of="$LD" bs=1 seek=$((0x1aeae)) conv=notrunc 2>/dev/null
+fi
+[ "$(xxd -p -s 0x1aeae -l 2 "$LD")" = "0246" ] || { echo "lockdownd 0x1aeae is not stock"; exit 1; }
+# 5b3. iOS 10 CommCenter (commcenter10.md) only answers clients holding its fine-grained entitlements;
+#      iOS 6 lockdownd has none. Same set iOS 10.2.1 lockdownd carries.
+ldid -S"$REPO/tools/ondevice/lockdownd.ent.plist" "$LD"
+
+# 5b4. iOS 10 CommCenter (commcenter10.md) replaces CommCenterLite and owns the modem (its ABM boots the
+#      Mav10 itself), so skeuse_bbd/skeuse_sahara are parked. Same-named carrier bundles are replaced whole.
+CC10="$REPO/deploy/commcenter10"
+if [ -x "$CC10/usr/libexec/skeuse_commcenter10" ]; then
+    echo "[5b4] Installing iOS 10 CommCenter..."
+    CB="System/Library/Carrier Bundles/iPhone"
+    (cd "$CC10/$CB" && ls -d *.bundle) | while read -r b; do rm -rf "$ROOTFS/$CB/$b"; done
+    (cd "$CC10" && COPYFILE_DISABLE=1 tar --no-xattrs -cf - usr System) | (cd "$ROOTFS" && tar -xf -)
+    install -m 755 "$REPO/tools/ondevice/out/skeuse_xpc6launch" "$ROOTFS/usr/libexec/skeuse_xpc6launch"
+    install -d "$ROOTFS/usr/share/skeuse"
+    install -m 644 "$REPO/work/mnt_ios10/System/Library/CoreServices/SystemVersion.plist" "$ROOTFS/usr/share/skeuse/SystemVersion10.plist"
+    mkdir -p "$DPARK"
+    for d in com.apple.CommCenterLite com.skeuse.bbd com.skeuse.sahara; do
+        [ -f "$ROOTFS/System/Library/LaunchDaemons/$d.plist" ] && mv -f "$ROOTFS/System/Library/LaunchDaemons/$d.plist" "$DPARK/"
+    done
 fi
 
 # 5c. Round 6 (Dec 6 overnight): standalone binary patches + on-device USB fixer.
@@ -649,6 +751,8 @@ if [ -f "$HW/usr/lib/libSkeuSECompat.dylib" ] && [ -f "$HW/System/Library/Framew
         # Must live on rootfs (/), NOT /private/var — xnu shared_region_map_and_slide_np returns EPERM off-rootfs
         cp -p "$I10/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64" "$ROOTFS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
         chmod 644 "$ROOTFS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
+        # libxpc: accept launchd-v2 replies from skeuse_xpc6launch (not PID 1)
+        python3 -I "$REPO/tools/patch_dsc64_xpc6.py" "$ROOTFS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64" --apply
     fi
     cat > "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.mtlcd.plist" << 'MTLCDEOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -660,7 +764,7 @@ if [ -f "$HW/usr/lib/libSkeuSECompat.dylib" ] && [ -f "$HW/System/Library/Framew
 	<key>UserName</key><string>mobile</string>
 	<key>RunAtLoad</key><true/>
 	<key>KeepAlive</key><true/>
-	<key>ThrottleInterval</key><integer>15</integer>
+	<key>ThrottleInterval</key><integer>1</integer>
 	<key>StandardErrorPath</key><string>/private/var/mobile/Library/Logs/skeuse_mtlcd.log</string>
 </dict>
 </plist>

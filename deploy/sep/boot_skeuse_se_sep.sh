@@ -67,7 +67,7 @@ SEP_EXPECTED_SHA256="f25dfd18e56842968b8bcfdfe514f8b3f9feec1b9de3d0c07ea7a4b628b
 
 SHCBLOCK="$BOOT/sep_blocks/shcblock.n69.bin"
 PTEBLOCK="$BOOT/sep_blocks/7153268442800678-iPhone8,4-current-pteblock2.bin"  # post-restore, reusable
-DEVICETREE="$BOOT/DeviceTree.n69ap.img4"
+DEVICETREE="${DEVICETREE:-$BOOT/DeviceTree.n69ap.img4}"
 
 VARIANT=""
 BOOT_ARGS="rd=disk0s1s1 -v"
@@ -286,6 +286,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  devicetree"
     echo "  /send $KC"
     echo "  xargs $BOOT_ARGS"
+    echo "  xfb"
     echo "  bootx"
     echo "=== [DRY-RUN] All pre-flight checks passed. No USB/DFU actions executed. ==="
     exit 0
@@ -302,6 +303,7 @@ sleep 2
 devicetree
 /send $KC
 xargs $BOOT_ARGS
+xfb
 bootx
 EOF
 

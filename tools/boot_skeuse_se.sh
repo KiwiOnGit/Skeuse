@@ -34,7 +34,7 @@ echo "[1/4] Sending patched iOS 10.2.1 iBSS..."
 sleep 2
 
 echo "[2/4] Sending patched iOS 10.2.1 iBEC (rd=disk0s2 -v)..."
-"$TOOLS/irecovery" -f "$BOOT/iBEC.n69.img4"
+"$TOOLS/irecovery" -f "${IBEC:-$BOOT/iBEC.n69.img4}"
 sleep 2
 
 echo "[3/4] Sending n69ap DeviceTree..."

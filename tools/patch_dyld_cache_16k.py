@@ -480,5 +480,8 @@ with open(p, "r+b") as f:
     # TLS 1.0 unless _CFExecutableLinkedOnOrAfter(1010) - true for binaries linked with the iOS 6 SDK
     site(0x0de4eae, "0421", "0821", "CFNetwork legacy-linked SSL level: max TLS 1.0 -> TLS 1.2 (movs r1,#4 -> #8)")
     site(0x0de4c8e, "e8b1", "00bf", "CFNetwork legacy-linked TLSv1 level: max TLS 1.0 -> TLS 1.2 (cbz -> nop)")
+    # Round 15: libxpc __xpc_serializer_unpack (0x393a0230) drops any message whose wire version != 3;
+    # iOS 10 CommCenter replies with version 5 (same object encoding). cmpne r3,#3 -> cmpne r3,r3.
+    site(0x93a0230, "032b", "9b42", "libxpc unpack: accept iOS 10 wire version 5")
 
 print(f"Patched {p} for iOS 10.2.1 ARM64 (16KB mappings + GCD, IOKit OOL, SecTask, sandbox_init, IOSurface, IOMFB VSync & CoreData trampoline patches).")

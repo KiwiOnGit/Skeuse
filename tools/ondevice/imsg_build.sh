@@ -45,7 +45,9 @@ syms = [l.strip() for l in open(f"{T}/undef.txt") if l.strip()]
 cf = [s for s in syms if s.startswith(("_CF", "_kCF", "___CF"))]
 sec = [s for s in syms if s.startswith(("_SecItem", "_kSec"))]
 mg = [s for s in syms if s.startswith("_MGCopy")]
-other = [s for s in syms if s not in cf and s not in sec and s not in mg]
+ct = [s for s in syms if s.startswith(("__CTServer", "_CTServer", "_kCT"))]
+io = [s for s in syms if s.startswith(("_IO", "_kIO"))]
+other = [s for s in syms if s not in cf and s not in sec and s not in mg and s not in ct and s not in io]
 if "dyld_stub_binder" not in other:
     other.append("dyld_stub_binder")
 
@@ -66,6 +68,8 @@ write_tbd("libSystem", "/usr/lib/libSystem.B.dylib", other)
 write_tbd("CoreFoundation", "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", cf)
 write_tbd("Security", "/System/Library/Frameworks/Security.framework/Security", sec)
 write_tbd("MobileGestalt", "/usr/lib/libMobileGestalt.dylib", mg)
+write_tbd("CoreTelephony", "/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", ct)
+write_tbd("IOKit", "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", io)
 PY
 }
 
@@ -198,15 +202,12 @@ cat > "$OUT/System/Library/LaunchDaemons/com.skeuse.adid10.plist" <<'PLIST'
 </plist>
 PLIST
 
+# Under skeuse_xpc6launch (launchd v2 translator) like CommCenter10; iOS 6 launchd serves its MachServices.
 cat > "$OUT/System/Library/LaunchDaemons/com.skeuse.mobileactivationd10.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>Disabled</key>
-	<true/>
-	<key>EnableTransactions</key>
-	<true/>
 	<key>Label</key>
 	<string>com.apple.mobileactivationd</string>
 	<key>MachServices</key>
@@ -218,8 +219,13 @@ cat > "$OUT/System/Library/LaunchDaemons/com.skeuse.mobileactivationd10.plist" <
 	</dict>
 	<key>ProgramArguments</key>
 	<array>
+		<string>/usr/libexec/skeuse_xpc6launch</string>
 		<string>/usr/libexec/skeuse_mobileactivationd10</string>
 	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
 	<key>StandardErrorPath</key>
 	<string>/private/var/mobile/Library/Logs/skeuse_mobileactivationd10.log</string>
 	<key>UserName</key>

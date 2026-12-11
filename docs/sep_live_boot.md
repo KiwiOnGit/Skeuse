@@ -24,8 +24,8 @@ Do NOT add `-o/--tethered` or `-w/--downgrade` to `turdus_merula`: that starts a
 - After any failed run the phone sits in soft-DFU (ERROR_CODE 24) and needs a fresh hardware DFU. A pwned DFU (gaster) is refused by `turdusra1n` (ERROR_CODE 25).
 
 ## Boot with the live SEP
-`deploy/sep/boot_skeuse_se_sep.sh p31_livesep`: stage 1 `turdusra1n -T -X -P pteblock -p sep.im4p` (SEPROM exploit, leaves PongoOS up), stage 2 `pongoterm` sends the SkeuSE DeviceTree + kernel and `bootx`. Status: stage 1 flags untested on the phone.
-Kernel: `tools/r27_livesep_kernel.py work/se_boot/raw/p31_cam.raw work/se_boot/raw/p31_livesep.raw` (stock AppleKeyStore body, keywrap shim and sel-17 bridge kept), packed to img4 like `tools/build_kernel_se.sh` step 3.
+`deploy/sep/boot_skeuse_se_sep.sh p32_livesep`: stage 1 `turdusra1n -T -X -P pteblock -p sep.im4p` (SEPROM exploit, leaves PongoOS up), stage 2 `pongoterm` sends the SkeuSE DeviceTree + kernel and `bootx`. Status: stage 1 flags untested on the phone.
+Kernel: `tools/r27_livesep_kernel.py work/se_boot/raw/p32_cam.raw work/se_boot/raw/p32_livesep.raw` (stock AppleKeyStore body, keywrap shim and sel-17 bridge kept), packed to img4 like `tools/build_kernel_se.sh` step 3.
 Fallback: `tools/boot_skeuse_se.sh p31_cam`.
 
 ## Dec 8 post-restore status
@@ -34,3 +34,13 @@ Fallback: `tools/boot_skeuse_se.sh p31_cam`.
 - The restore leaves LwVM, not GPT: `disk0s1s1` system (3.4 GiB), `disk0s1s2` data (11 GiB), `disk0s1s3` 10 MB. `tools/flash_skeuse_lwvm.sh` writes iOS 6 into those slices (fstab `/dev/disk0s1s1 /`, `/dev/disk0s1s2 /private/var`). Flashed and verified Dec 8; boot arg `rd=disk0s1s1`. `tools/flash_skeuse.sh` (GPT) does not apply.
 - 10.2.1 data volume contents are class-key encrypted: the ramdisk mounts it but file reads hang, so activation records can't be pulled from there.
 - Open: `turdusra1n -T -X -P` (exploit only, then pongoterm handoff of our kernel) sent Pongo but the phone came up in Recovery instead of PongoOS, so stage 2 of `deploy/sep/boot_skeuse_se_sep.sh` is still unverified. The known-good path is plain `-TP`, which boots the kernelcache found on the root volume via `bootux`. Next try: run from the tool folder (cwd with `block/` and `image4/`), plain `-TP`, with our kernelcache placed where `bootux` reads it.
+
+## AMFI panic FIXED, live SEP boots clean (p34_amfi — IMG_0487)
+Every plain-`-TP` live-SEP boot was panicking at AMFI immediately after root mount (see docs/skeuse_ipsw.md for the full root-cause chain:
+XNU's `_debug_enabled` global, set from DeviceTree once at init, never gets forced to 1 under stock iBoot the way the old patched iBEC did it).
+`tools/patch_kernelcache_p34.py` sets that global unconditionally in the kernel itself. `restore_and_boot.sh all` with the `p34_amfi` kernel
+(IPSW rebuilt, blocks recaptured, plain `-TP`) booted clean past root/var/baseband_data mount with **no AMFI panic** — confirmed in IMG_0487
+(`work/gemini_handoff_amfi/`). So: live SEP + this kernel boots. The Pongo-handoff path (`boot_skeuse_se_sep.sh`) was never the fix and is not
+needed; plain `-TP` via `restore_and_boot.sh` is the working path.
+Current combined kernel (AMFI fix + camera fix): `work/se_boot/raw/p34_amfi_cam.raw`, built from `p32_livesep.raw`, now in the IPSW build.
+**Untested on device** — only the camera-less `p34_amfi` has a confirmed boot; `p34_amfi_cam` needs a fresh `restore_and_boot.sh all`.

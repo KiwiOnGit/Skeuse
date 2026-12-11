@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>mobile</string>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.skeuse.fairplayd10</string>
+	<key>MachServices</key>
+	<dict>
+		<key>com.skeuse.fairplayd10</key>
+		<true/>
+		<key>com.skeuse.fairplayd10.unfreed</key>
+		<true/>
+		<key>com.skeuse.fairplayd10.versioned</key>
+		<true/>
+	</dict>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/skeuse_xpc6launch</string>
+		<string>/usr/libexec/skeuse_fairplayd10</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/var/tmp/fairplayd10.out</string>
+	<key>UserName</key>
+	<string>mobile</string>
+</dict>
+</plist>

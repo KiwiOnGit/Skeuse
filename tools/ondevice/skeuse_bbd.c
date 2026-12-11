@@ -536,9 +536,30 @@ static int wait_and_probe_hsic_qmi(int timeout_sec) {
     return -1;
 }
 
+/* Firmware already loaded by skeuse_sahara (PID 0x9011): touching power/HSIC again resets it to Sahara (0x9008). */
+static int modem_operational(void) {
+    io_iterator_t iter = 0;
+    int up = 0;
+    if (p_IOServiceGetMatchingServices(*p_kIOMasterPortDefault, p_IOServiceMatching("IOUSBHostInterface"), &iter) || !iter)
+        return 0;
+    io_object_t o;
+    while ((o = p_IOIteratorNext(iter)) != 0) {
+        int32_t vid = 0, pid = 0;
+        if (reg_get_int32(o, "idVendor", &vid) == 0 && vid == QUALCOMM_VID &&
+            reg_get_int32(o, "idProduct", &pid) == 0 && pid == 0x9011) up = 1;
+        p_IOObjectRelease(o);
+    }
+    p_IOObjectRelease(iter);
+    return up;
+}
+
 static int run_stage1_probe(int timeout_sec) {
-    if (bb_power_on() != 0) return -1;
-    (void)bb_enable_hsic();
+    if (modem_operational()) {
+        g_state.powered_on = 1;
+    } else {
+        if (bb_power_on() != 0) return -1;
+        (void)bb_enable_hsic();
+    }
     if (wait_and_probe_hsic_qmi(timeout_sec) != 0) {
         LOG("HSIC QMI DMS probe timed out after %ds (hsic_enumerated=%d)",
             timeout_sec, g_state.hsic_enumerated);
@@ -632,6 +653,8 @@ int main(int argc, char **argv) {
     setvbuf(stderr, NULL, _IOLBF, 0);
 
     if (load_frameworks() != 0) return 1;
+
+    if (argc > 1 && strcmp(argv[1], "--hsic") == 0) return bb_enable_hsic() == 0 ? 0 : 1;  /* link only, no AppleBaseband client */
 
     if (argc > 1 && strcmp(argv[1], "--probe") == 0) {
         int rc = run_stage1_probe(15);
