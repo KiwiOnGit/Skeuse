@@ -83,7 +83,7 @@ def main(folder):
         db.execute('insert into item_search(item_pid) values(?)', (ip,))
         print('added', t['title'], '-', t['artist'])
     db.commit(); db.close()
-    sh('killall Music MobileMusicPlayer mediaserverd 2>/dev/null; rm -f ' + f'{ML}/iTunes/MediaLibrary.sqlitedb-wal {ML}/iTunes/MediaLibrary.sqlitedb-shm')
+    sh('killall Music MobileMusicPlayer mediaserverd 2>/dev/null; rm -f ' + f'{ML}/iTunes/MediaLibrary.sqlitedb-journal {ML}/iTunes/MediaLibrary.sqlitedb-wal {ML}/iTunes/MediaLibrary.sqlitedb-shm')
     with open(f'{tmp}/MediaLibrary.sqlitedb', 'rb') as f: sh(f'cat > {ML}/iTunes/MediaLibrary.sqlitedb', stdin=f)
     sh(f'chown -R mobile:mobile {ML}; sync')
     shutil.rmtree(tmp)
