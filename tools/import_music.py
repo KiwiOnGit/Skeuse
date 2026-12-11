@@ -33,6 +33,7 @@ def main(folder):
     if os.environ.get('RESET'):
         for t in ('item','item_extra','item_stats','item_search','album','item_artist','album_artist','genre','sort_map','location_kind'): db.execute(f'delete from {t}')
         sh(f'rm -rf {ML}/Music/F*')
+    db.execute("insert or replace into base_location(base_location_id,path) values(3840,'iTunes_Control/Music')")
     now = int(time.time())
     kind = db.execute("select location_kind_id from location_kind where kind='MPEG audio file'").fetchone()
     if not kind:
@@ -76,15 +77,23 @@ def main(folder):
         ip = pid(); to, ts = so(t['title']); ao, as_ = so(t['artist']); lo, ls = so(t['album']); go, gs = so(t['genre']); aao, aas = so(aa)
         db.execute('''insert into item(item_pid,media_type,title_order,title_order_section,item_artist_pid,item_artist_order,item_artist_order_section,album_pid,album_order,
             album_order_section,album_artist_pid,album_artist_order,album_artist_order_section,genre_id,genre_order,genre_order_section,disc_number,track_number,location_kind_id,base_location_id)
-            values(?,8,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)''', (ip, to, ts, ia, ao, as_, al, lo, ls, aap, aao, aas, gid, go, gs, t['disc'], t['track'], kid))
+            values(?,8,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,3840)''', (ip, to, ts, ia, ao, as_, al, lo, ls, aap, aao, aas, gid, go, gs, t['disc'], t['track'], kid))
         db.execute('''insert into item_extra(item_pid,title,sort_title,location,extension,date_created,date_modified,file_size,media_kind,year,total_time_ms,duration,bit_rate,sample_rate,location_type)
             values(?,?,?,?,?,?,?,?,1,?,?,?,?,?,1179208773)''', (ip, t['title'], t['title'], t['loc'], 3 if t['loc'].endswith('.mp3') else 1, now, now, size, t['year'], t['ms'], t['ms'] // 1000, t['br'] // 1000, t['sr']))
         db.execute('insert into item_stats(item_pid) values(?)', (ip,))
         db.execute('insert into item_search(item_pid) values(?)', (ip,))
         print('added', t['title'], '-', t['artist'])
-    db.commit(); db.close()
+    db.execute('update album set representative_item_pid=(select min(item_pid) from item where item.album_pid=album.album_pid) where representative_item_pid=0')
+    db.commit()
+    # readers open with readonly_shm=1 and fail without -wal/-shm; ship the pair made while the connection is open
+    for n in ('-wal', '-shm'): shutil.copy(f'{tmp}/MediaLibrary.sqlitedb{n}', f'{tmp}/keep{n}')
+    db.close()
     sh('killall Music MobileMusicPlayer mediaserverd 2>/dev/null; rm -f ' + f'{ML}/iTunes/MediaLibrary.sqlitedb-journal {ML}/iTunes/MediaLibrary.sqlitedb-wal {ML}/iTunes/MediaLibrary.sqlitedb-shm')
     with open(f'{tmp}/MediaLibrary.sqlitedb', 'rb') as f: sh(f'cat > {ML}/iTunes/MediaLibrary.sqlitedb', stdin=f)
+    for n in ('-wal', '-shm'):
+        with open(f'{tmp}/keep{n}', 'rb') as f: sh(f'cat > {ML}/iTunes/MediaLibrary.sqlitedb{n}', stdin=f)
+    # mediaserverd resolves ipod-library items as /var/mobile/Media/<Fxx/NAME>
+    sh(f'cd /var/mobile/Media; for d in iTunes_Control/Music/F*; do b=${{d##*/}}; [ -e $b ] || ln -s /var/mobile/Media/$d $b; done')
     sh(f'chown -R mobile:mobile {ML}; sync')
     shutil.rmtree(tmp)
 
