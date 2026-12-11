@@ -212,6 +212,10 @@ static void ms_patch_msh(void) {
     snprintf(t, sizeof t, "MSHookFunction@%p (%s) redirected", (void *)m, (m & 1) ? "thumb" : "arm");
     np_trace("ms-patch ", t);
 }
+void skeuse_ms_patch_msh(void) {   /* used by skeuse_tweaks.c; idempotent */
+    static int done;
+    if (!done) { done = 1; ms_patch_msh(); }
+}
 __attribute__((constructor))
 static void skeuse_installd_tweaks(void) {
     const char *n = getprogname();
