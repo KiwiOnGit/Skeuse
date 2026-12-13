@@ -29,8 +29,9 @@ iBoot/LLB, baseband) stays stock:
 BuildManifest ProductVersion/Build stay 10.2.1/14D27 (turdus_merula matches on them); Digest of the OS and KernelCache
 entries is updated in every n69ap build identity.
 
-macOS only (hdiutil/asr/newfs_hfs, no root): extract as the user, then rewrite uid/gid/mode of every HFS+ catalog record
-from the tar (patch_owners). Linux builders can use xpwn's `hfsplus` (chown/chmod/addall) for the same step.
+On macOS (hdiutil/asr/newfs_hfs, no root): extract as the user, then rewrite uid/gid/mode of every HFS+ catalog record
+from the tar (patch_owners). Elsewhere (or with SKEUSE_PURE=1) the volume and the UDZO are written in plain Python
+(tools/hfswriter.py, tools/dmgio.py).
 """
 import argparse, hashlib, os, plistlib, shutil, struct, subprocess, sys, tarfile, unicodedata, zipfile, zlib
 
@@ -249,7 +250,35 @@ def verify_owners(img, meta):
     return n, bad
 
 
+PARTS = [("Protective Master Boot Record (MBR : 0)", 0, 1, "gpt"), ("GPT Header (Primary GPT Header : 1)", 1, 1, "gpt"),
+         ("GPT Partition Data (Primary GPT Table : 2)", 2, 32, "gpt"), (" (Apple_Free : 3)", 34, 6, "free"),
+         ("EFI System Partition (C12A7328-F81F-11D2-BA4B-00A0C93EC93B : 4)", EFI_START, EFI_SECTORS, "data"),
+         ("disk image (Apple_HFSX : 5)", HFS_START, HFS_SECTORS, "hfs"),
+         (" (Apple_Free : 6)", HFS_START + HFS_SECTORS, TOTAL_SECTORS - 33 - HFS_START - HFS_SECTORS, "free"),
+         ("GPT Partition Data (Backup GPT Table : 7)", TOTAL_SECTORS - 33, 32, "gpt"), ("GPT Header (Backup GPT Header : 8)", TOTAL_SECTORS - 1, 1, "gpt")]
+
+
+def build_os_dmg_py(workdir, out_dmg, flash=None):
+    """Same image without hdiutil/newfs_hfs/asr/root: the HFSX volume is written directly, then compressed to UDZO."""
+    import dmgio, hfswriter, linux_image
+    flash = flash or f"{REPO}/work/flash"
+    raw = os.path.join(workdir, "os.raw.dmg")
+    with open(raw, "wb") as f:
+        f.truncate(TOTAL_SECTORS * 512)
+        write_gpt(f)
+    with open(raw, "r+b") as f:
+        w = hfswriter.HfsWriter(f, HFS_START * 512, HFS_SECTORS * 512, "SkeuSE_Root")
+        held = linux_image.fill(w, [(f"{flash}/root.tar", ""), (f"{flash}/data.tar", "private/var")], overrides={"private/etc/fstab": FSTAB})
+        print("volume:", w.finish())
+        for t in held:
+            t.close()
+    dmgio.write_udzo(raw, out_dmg, PARTS)
+    os.remove(raw)
+
+
 def build_os_dmg(workdir, out_dmg):
+    if sys.platform != "darwin" or os.environ.get("SKEUSE_PURE"):
+        return build_os_dmg_py(workdir, out_dmg)
     raw = os.path.join(workdir, "os.raw.dmg")
     meta, _ = tar_meta([(f"{REPO}/work/flash/root.tar", ""), (f"{REPO}/work/flash/data.tar", "private/var")])
     meta["private/etc/fstab"] = meta["private/etc/fstab"]

@@ -35,10 +35,11 @@ tools/flash_skeuse.sh writes them to a phone with the clean iOS 6-only layout
             file that already exists in staging aborts the build; existing directories keep their stock
             owner/mode (the jailbreak's entry for them is dropped).
 
-usage: build_flash_image.py [--root-tar PATH] [--stock-mount DIR] [--no-jb] [--staging DIR] [--owners overlay.json]
+usage: build_flash_image.py [--root-tar PATH] [--stock-mount DIR] [--stock-owners stock.json] [--no-jb] [--staging DIR] [--owners overlay.json]
   --staging/--owners: the release build (tools/overlay.py apply): staging is iOS 6.1.4 plus the overlay, owners comes with it.
 """
 import hashlib
+import json
 import os
 import stat
 import subprocess
@@ -64,8 +65,9 @@ def attach_stock(mnt):
 
 
 class Owners:
-    def __init__(self, stock, override=None):
+    def __init__(self, stock, override=None, table=None):
         self.stock = stock
+        self.table = table   # {rel: [uid, gid, mode, S_IFMT]} when the stock tree was unpacked without owners (Linux)
         self.cache = {}
         self.override = override or {}   # overlay files: rel -> [uid, gid, mode, S_IFMT]
 
@@ -79,6 +81,10 @@ class Owners:
         while True:
             if p in self.cache:
                 st = self.cache[p]
+            elif self.table is not None:
+                t = self.table.get(p)
+                st = os.stat_result((t[3] | t[2], 0, 0, 1, t[0], t[1], 0, 0, 0, 0)) if t else None
+                self.cache[p] = st
             else:
                 try:
                     st = os.lstat(os.path.join(self.stock, p) if p else self.stock)
@@ -207,18 +213,21 @@ def sha(path):
 def main():
     global STAGING
     a = sys.argv[1:]
+    global OUT
+    if "--out" in a:
+        OUT = a[a.index("--out") + 1]
     if "--staging" in a:
         STAGING = a[a.index("--staging") + 1]
     override = None
     if "--owners" in a:
-        import json
         override = json.load(open(a[a.index("--owners") + 1]))
     root_tar = a[a.index("--root-tar") + 1] if "--root-tar" in a else None
     jb = "--no-jb" not in a
     if jb and not (os.path.exists(f"{JB}/root.tar") and os.path.exists(f"{JB}/data.tar")):
         raise SystemExit(f"{JB}/root.tar or data.tar missing: run tools/build_jb_bootstrap.py, or pass --no-jb")
+    table = json.load(open(a[a.index("--stock-owners") + 1])) if "--stock-owners" in a else None
     stock = attach_stock(a[a.index("--stock-mount") + 1] if "--stock-mount" in a else f"{REPO}/work/mnt_ios6o")
-    owners = Owners(stock, override)
+    owners = Owners(stock, override, table)
     os.makedirs(OUT, exist_ok=True)
     for p in PARK:
         if not os.path.exists(f"{STAGING}/{p}") and not os.path.exists(f"{STAGING}/.skeuse_backup/disabled_daemons/{os.path.basename(p)}"):
