@@ -396,7 +396,9 @@ def apply_p28(k, skip=(), enable=()):
         k.patch(0xfffffff00672fb4c, 0x52800b08, 0xb9403a68, "AES outsize = insize")
     if 'aes_bb8' in enable:
         # 5b. OPT-IN (aes_bb8): IOAESAccelerator::performAES denies key handles 0xbb8..0xf9f to everyone on
-        # iOS 10. iOS 6 fairplayd.N41 (App Store purchases) needs 0xbb8 (S8000 hardware key slot 2, key unwrap).
+        # iOS 10. iOS 6 fairplayd.N41 (App Store purchases) and absinthed (Setup.app activation record
+        # unwrap) both need 0xbb8 (S8000 hardware key slot 2, key unwrap). Cave grew 0xb0->0xd4 bytes;
+        # still clear of iomfb_gamma's cave at 0x6e53700.
         bb8_hook, bb8_cave = 0xfffffff00672e9d4, 0xfffffff006e53600   # clear of vsync 0x6e53460..540
         k.cave(bb8_cave, asm(bb8_cave, """
             cmp w8, #0xbb8
@@ -431,6 +433,11 @@ def apply_p28(k, skip=(), enable=()):
             add x0, sp, #0x18
             adr x1, 7f
             .inst STRCMP
+            cbz w0, 2f                   // fairplayd.N41 match -> allow
+            add x0, sp, #0x18
+            adr x1, 6f
+            .inst STRCMP                 // retry against absinthed
+        2:
             ldp x19, x20, [sp]
             add sp, sp, #0x60
             cbnz w0, 9f
@@ -442,6 +449,9 @@ def apply_p28(k, skip=(), enable=()):
             .inst DENY                   // returns w19 = kIOReturnNotPrivileged
         7:
             .asciz "/usr/sbin/fairplayd.N41"
+            .p2align 2
+        6:
+            .asciz "/usr/sbin/absinthed"
             .p2align 2
         """, {
             "BACK": lambda pc: b(pc, 0xfffffff00672e9d8),
@@ -784,7 +794,7 @@ def apply_p28(k, skip=(), enable=()):
         # OPT-IN (iomfb_gamma): IOMobileFramebufferUserClient sel=17 (SetGammaTable) & sel=27 (GetGammaTable)
         # 256<->257 (0xc00<->0xc0c) RGB uint32 gamma-table repack for iOS 6 clients (e.g. f.lux).
         # Relocated from 0x6e53000..0x6e53168 (which collided with wlan_structs/wlan_scanreq/CURRENT_NETWORK)
-        # into free __PLK_TEXT_EXEC zeros at 0xfffffff006e53700..0xfffffff006e53868 (clear of aes_bb8 @ 0x6e53600..0x6e536b0).
+        # into free __PLK_TEXT_EXEC zeros at 0xfffffff006e53700..0xfffffff006e53868 (clear of aes_bb8 @ 0x6e53600..0x6e536d4).
         gamma_set_cave, gamma_get_cave = 0xfffffff006e53700, 0xfffffff006e537c0
         k.cave(gamma_set_cave, asm(gamma_set_cave, """
             ldr  w8, [x2, #0x38]

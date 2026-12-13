@@ -35,7 +35,8 @@ tools/flash_skeuse.sh writes them to a phone with the clean iOS 6-only layout
             file that already exists in staging aborts the build; existing directories keep their stock
             owner/mode (the jailbreak's entry for them is dropped).
 
-usage: build_flash_image.py [--root-tar PATH] [--stock-mount DIR] [--no-jb]
+usage: build_flash_image.py [--root-tar PATH] [--stock-mount DIR] [--no-jb] [--staging DIR] [--owners overlay.json]
+  --staging/--owners: the release build (tools/overlay.py apply): staging is iOS 6.1.4 plus the overlay, owners comes with it.
 """
 import hashlib
 import os
@@ -63,12 +64,16 @@ def attach_stock(mnt):
 
 
 class Owners:
-    def __init__(self, stock):
+    def __init__(self, stock, override=None):
         self.stock = stock
         self.cache = {}
+        self.override = override or {}   # overlay files: rel -> [uid, gid, mode, S_IFMT]
 
     def lookup(self, rel):
         """(uid, gid, mode-or-None) for a path relative to the rootfs."""
+        o = self.override.get(rel)
+        if o:
+            return o[0], o[1], (o[2], o[3])
         p = rel
         first = True
         while True:
@@ -200,13 +205,20 @@ def sha(path):
 
 
 def main():
+    global STAGING
     a = sys.argv[1:]
+    if "--staging" in a:
+        STAGING = a[a.index("--staging") + 1]
+    override = None
+    if "--owners" in a:
+        import json
+        override = json.load(open(a[a.index("--owners") + 1]))
     root_tar = a[a.index("--root-tar") + 1] if "--root-tar" in a else None
     jb = "--no-jb" not in a
     if jb and not (os.path.exists(f"{JB}/root.tar") and os.path.exists(f"{JB}/data.tar")):
         raise SystemExit(f"{JB}/root.tar or data.tar missing: run tools/build_jb_bootstrap.py, or pass --no-jb")
     stock = attach_stock(a[a.index("--stock-mount") + 1] if "--stock-mount" in a else f"{REPO}/work/mnt_ios6o")
-    owners = Owners(stock)
+    owners = Owners(stock, override)
     os.makedirs(OUT, exist_ok=True)
     for p in PARK:
         if not os.path.exists(f"{STAGING}/{p}") and not os.path.exists(f"{STAGING}/.skeuse_backup/disabled_daemons/{os.path.basename(p)}"):

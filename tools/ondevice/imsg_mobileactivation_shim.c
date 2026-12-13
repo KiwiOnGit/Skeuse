@@ -19,7 +19,7 @@
 /* libSkeuSEMobileActivation10Shim.dylib — arm64 shim for iOS 10.2.1 mobileactivationd on SkeuSE.
  * Runs under skeuse_xpc6launch; CoreTelephony and MobileGestalt answers come from CommCenter10.
  * - container_system_* -> /private/var/mobile/Library/Caches/com.apple.mobileactivationd
- * - keychain: AlwaysThisDeviceOnlyPrivate -> AlwaysThisDeviceOnly; ProductVersion/BuildVersion 10.2.1/14D27
+ * - keychain: AlwaysThisDeviceOnlyPrivate -> AlwaysThisDeviceOnly; ProductVersion/BuildVersion 10.2.1/14D27 (override via skeuse_mad_osver)
  * - control socket MAD_SOCK_PATH: state | info | tunnel1 | activate <plist>; nothing here talks to the network */
 #include <dlfcn.h>
 #include <errno.h>
@@ -203,11 +203,21 @@ static CFTypeRef shim_MGCopyAnswer(CFStringRef prop) {
     if (!shim_disabled() && prop) {
         char key[64];
         if (CFStringGetCString(prop, key, (CFIndex)sizeof(key), kCFStringEncodingUTF8)) {
-            if (strcmp(key, "ProductVersion") == 0) {
-                return CFStringCreateWithCString(NULL, "10.2.1", kCFStringEncodingUTF8);
-            }
-            if (strcmp(key, "BuildVersion") == 0) {
-                return CFStringCreateWithCString(NULL, "14D27", kCFStringEncodingUTF8);
+            /* Default 10.2.1/14D27 (matches this image's mobileactivationd). Tested declaring the
+             * SEP/baseband IM4M build 15.8.8/19H422 instead (turdus_merula's selection), on the
+             * theory that Apple's "install the latest version of iOS" meant the declared build
+             * contradicted the hardware attestation -- but deviceActivation returned the identical
+             * "Activation Error" for both builds, so the declared version is NOT the cause.
+             * Overridable via skeuse_mad_osver ("<product> <build>") for A/B tests without a rebuild. */
+            if (strcmp(key, "ProductVersion") == 0 || strcmp(key, "BuildVersion") == 0) {
+                static char prod[32] = "10.2.1", build[32] = "14D27";
+                static int loaded = 0;
+                if (!loaded) {
+                    loaded = 1;
+                    FILE *vf = fopen("/private/var/tmp/skeuse_mad_osver", "r");
+                    if (vf) { char p[32], b[32]; if (fscanf(vf, "%31s %31s", p, b) == 2) { strcpy(prod, p); strcpy(build, b); } fclose(vf); }
+                }
+                return CFStringCreateWithCString(NULL, key[0] == 'P' ? prod : build, kCFStringEncodingUTF8);
             }
             CFTypeRef ans = MGCopyAnswer(prop);
             if (g_trace_tunnel1) {
@@ -230,12 +240,29 @@ DYLD_INTERPOSE(shim_MGCopyAnswer, MGCopyAnswer);
 
 static void *g_mad_daemon = NULL;
 static void *(*orig_mad_init)(void *, void *, void *, void *) = NULL;
+#ifdef SKEUSE_SIGNIN_TRACE
+static Boolean (*orig_handle_session_resp)(void *, void *, void *, void **) = NULL;
+#endif
 
 static void *hook_mad_init(void *self, void *cmd, void *ctx, void *q) {
     void *res = orig_mad_init ? orig_mad_init(self, cmd, ctx, q) : self;
     if (res) g_mad_daemon = res;
     return res;
 }
+
+#ifdef SKEUSE_SIGNIN_TRACE
+static Boolean hook_handle_session_resp(void *self, void *cmd, void *data, void **err_out) {
+    Boolean ok = orig_handle_session_resp ? orig_handle_session_resp(self, cmd, data, err_out) : 0;
+    char ebuf[1024] = "(none)";
+    if (err_out && *err_out) {
+        CFStringRef (*pDesc)(CFTypeRef) = (CFStringRef (*)(CFTypeRef))dlsym(RTLD_DEFAULT, "CFCopyDescription");
+        CFStringRef d = pDesc ? pDesc(*err_out) : NULL;
+        if (d) { CFStringGetCString(d, ebuf, (CFIndex)sizeof(ebuf), kCFStringEncodingUTF8); CFRelease(d); }
+    }
+    fprintf(stderr, "[SkeuSEMobileActivation10Shim] handleSessionResponse -> %d err=%s\n", (int)ok, ebuf);
+    return ok;
+}
+#endif
 
 struct mad_blk_desc { unsigned long reserved; unsigned long size; };
 struct mad_blk {
@@ -642,6 +669,10 @@ static void mad_shim_init(void) {
             void *cls = getCls("MobileActivationDaemon");
             void *m = cls ? getMeth(cls, selReg("initWithContext:Queue:")) : NULL;
             if (m) orig_mad_init = (void *(*)(void *, void *, void *, void *))setImp(m, (void *)hook_mad_init);
+#ifdef SKEUSE_SIGNIN_TRACE
+            void *mh = cls ? getMeth(cls, selReg("handleSessionResponse:withError:")) : NULL;
+            if (mh) orig_handle_session_resp = (Boolean (*)(void *, void *, void *, void **))setImp(mh, (void *)hook_handle_session_resp);
+#endif
         }
         install_send_gate();
         pthread_t th;

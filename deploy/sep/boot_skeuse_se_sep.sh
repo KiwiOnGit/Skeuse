@@ -66,7 +66,7 @@ SEP_EXPECTED_SIZE=4952207
 SEP_EXPECTED_SHA256="f25dfd18e56842968b8bcfdfe514f8b3f9feec1b9de3d0c07ea7a4b628bcbde4"
 
 SHCBLOCK="$BOOT/sep_blocks/shcblock.n69.bin"
-PTEBLOCK="$BOOT/sep_blocks/7153268442800678-iPhone8,4-current-pteblock2.bin"  # post-restore, reusable
+PTEBLOCK="$BOOT/sep_blocks/${ECID:?set ECID}-iPhone8,4-current-pteblock2.bin"  # post-restore, reusable
 DEVICETREE="${DEVICETREE:-$BOOT/DeviceTree.n69ap.img4}"
 
 VARIANT=""

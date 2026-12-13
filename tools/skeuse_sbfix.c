@@ -33,9 +33,27 @@ extern const char *getprogname(void);
 
 static void *(*o_aa_clientInfo_c)(void *, void *) = NULL;
 static void *(*o_aa_clientInfo_i)(void *, void *) = NULL;
+/* Sign-in tracing (identity snapshots, qualify/NSURLSession request logs, IOConnect hex dumps, Secure Transport
+ * interposers). Off by default: build with -DSKEUSE_SIGNIN_TRACE=1 (tools/build_compat.sh does it when the
+ * variable of the same name is set) to bring it back. */
+#ifndef SKEUSE_SIGNIN_TRACE
+#define SKEUSE_SIGNIN_TRACE 0
+#endif
+#if SKEUSE_SIGNIN_TRACE
+#define SB_IDENT(tag) log_identity_snapshot(tag)
+#define SB_QUALIFY(us) || strstr(us, "qualify")
+#else
+#define SB_IDENT(tag) ((void)0)
+#define SB_QUALIFY(us)
+#endif
+
 static void *(*o_aa_resp_init)(void *, void *, void *, void *) = NULL;
 static void *(*o_aa_urlreq)(void *, void *) = NULL;
 static int g_aa_hooked = 0;
+
+#if SKEUSE_SIGNIN_TRACE
+static void log_identity_snapshot(const char *tag);  /* defined below cfstr_to_c, which it reuses */
+#endif
 
 static void icloud_diag_log(const char *msg) {
     int (*pOpen)(const char *, int, ...) = (int (*)(const char *, int, ...))dlsym(RTLD_DEFAULT, "open");
@@ -47,8 +65,27 @@ static void icloud_diag_log(const char *msg) {
     }
 }
 
+/* A/B toggle: skeuse_sahara's absinthed-derived X-Mme-Nas-Qualify token is bound to the real
+ * hardware (iPhone8,4 / S8003 AES key slot 2) -- that can't be faked. If this clientInfo rewrite
+ * makes AppleAccount declare "iPhone5,1" in the same request, the declared identity and the
+ * token's hardware-rooted identity disagree; Apple's "login_or_create" 401ing with no 2FA prompt
+ * (commit message: AES fix works, sign-in still rejected, no code on other devices) is the same
+ * shape of failure already confirmed once in this repo for mobileactivationd (SEP ticket build
+ * 15.8.8 vs declared 10.2.1 -- see docs/commcenter10.md), there as a dead end, but untested here.
+ * Drop /private/var/tmp/skeuse_aa_real_model to leave clientInfo as the real "iPhone8,4" and see
+ * if setup.icloud.com's answer changes (compare skeuse_icloud_diag.log's AAResponse/RESP_HDRS
+ * before and after; no rebuild needed to flip back, just recreate this file).
+ * Every call also logs an IDENTITY[clientInfo] line with the real MobileGestalt ProductType/
+ * SerialNumber/UniqueDeviceID read fresh at that moment, plus which way the toggle went, so the
+ * declared-vs-real comparison is one grep ("IDENTITY") in skeuse_icloud_diag.log instead of
+ * cross-referencing skeuse_fp_trace.log by hand. */
 static void *rewrite_client_info(void *nsstr) {
     if (!nsstr) return nsstr;
+#if SKEUSE_SIGNIN_TRACE
+    int real_model = access("/private/var/tmp/skeuse_aa_real_model", F_OK) == 0;
+    log_identity_snapshot(real_model ? "clientInfo real_model=1" : "clientInfo real_model=0");
+    if (real_model) return nsstr;
+#endif
     void *(*selReg)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
     void *(*getCls)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
     void *msg = dlsym(RTLD_DEFAULT, "objc_msgSend");
@@ -93,7 +130,7 @@ static void *w_nsurlconn_init(void *self, void *cmd, void *req, void *del) {
             void *url = m0(req, selReg("URL"));
             void *abs = url ? m0(url, selReg("absoluteString")) : NULL;
             const char *us = abs ? m_utf8(abs, selReg("UTF8String")) : "";
-            if (us && strstr(us, "login_or_create")) {
+            if (us && (strstr(us, "login_or_create") SB_QUALIFY(us))) {
                 void *meth = m0(req, selReg("HTTPMethod"));
                 const char *ms = meth ? m_utf8(meth, selReg("UTF8String")) : "?";
                 void *body = m0(req, selReg("HTTPBody"));
@@ -112,8 +149,8 @@ static void *w_nsurlconn_init(void *self, void *cmd, void *req, void *del) {
                 void *nk = nsCls ? m_str(nsCls, selReg("stringWithUTF8String:"), "X-Mme-Nas-Qualify") : NULL;
                 void *nv = (hdrs && nk) ? m1(hdrs, selReg("objectForKey:"), nk) : NULL;
                 const char *ns = nv ? m_utf8(nv, selReg("UTF8String")) : "(null)";
-                if (ns && !strcmp(ns, "LTQyMDUy")) {
-                    /* LTQyMDUy = base64("-42052"): FairPlay/Absinthe error string, not a valid token.
+                if (ns && ns[0] == 'L' && ns[1] == 'T' && strlen(ns) <= 12) {  /* "LT.." = base64("-NNNNN") */
+                    /* e.g. LTQyMDUy = base64("-42052"), LTQ0MDI2 = "-44026": FairPlay/Absinthe error string, not a valid token.
                      * Strip the broken error header so setup.icloud.com doesn't immediately 401. */
                     void *mreq = m0(req, selReg("mutableCopy"));
                     if (mreq) {
@@ -127,6 +164,7 @@ static void *w_nsurlconn_init(void *self, void *cmd, void *req, void *del) {
                 snprintf(lbuf, sizeof(lbuf), "WIRE %s %s body_len=%lu auth_len=%lu auth_pfx=%.6s nas_qual=%.80s",
                          ms ? ms : "?", us, blen, alen, as ? as : "", ns ? ns : "(null)");
                 icloud_diag_log(lbuf);
+                SB_IDENT("req");
                 if (body && blen > 0) {
                     const char *(*m_bytes)(void *, void *) = (const char *(*)(void *, void *))msg;
                     const char *bb = m_bytes(body, selReg("bytes"));
@@ -155,7 +193,7 @@ static void *w_aa_urlreq(void *self, void *cmd) {
             void *url = m0(req, selReg("URL"));
             void *abs = url ? m0(url, selReg("absoluteString")) : NULL;
             const char *us = abs ? m_utf8(abs, selReg("UTF8String")) : "";
-            if (us && strstr(us, "login_or_create")) {
+            if (us && (strstr(us, "login_or_create") SB_QUALIFY(us))) {
                 void *body = m0(req, selReg("HTTPBody"));
                 unsigned long blen = body ? m_len(body, selReg("length")) : 0;
                 void *hdrs = m0(req, selReg("allHTTPHeaderFields"));
@@ -181,6 +219,62 @@ static void *w_aa_urlreq(void *self, void *cmd) {
     }
     return req;
 }
+
+#if SKEUSE_SIGNIN_TRACE
+/* NSURLSession blind spot: AARequest/NSURLConnection hooks above see nothing for qualify/cert or
+ * qualify/session if accountsd sends them over NSURLSession instead (10.2.1-era code very plausibly
+ * does). This logs the method, every header (not just the ones the older hooks special-case) and
+ * the body, for any setup.icloud.com/.../qualify or login_or_create request, whichever transport
+ * sends it. No response hook (would need to intercept the completion block's invoke pointer); the
+ * request side alone answers whether qualify/cert happens at all, and what qualify/session carries. */
+static void sess_log_request(const char *tag, void *req) {
+    if (!req) return;
+    void *(*selReg)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
+    void *msg = dlsym(RTLD_DEFAULT, "objc_msgSend");
+    if (!selReg || !msg) return;
+    void *(*m0)(void *, void *) = (void *(*)(void *, void *))msg;
+    const char *(*m_utf8)(void *, void *) = (const char *(*)(void *, void *))msg;
+    unsigned long (*m_len)(void *, void *) = (unsigned long (*)(void *, void *))msg;
+    void *url = m0(req, selReg("URL"));
+    void *abs = url ? m0(url, selReg("absoluteString")) : NULL;
+    const char *us = abs ? m_utf8(abs, selReg("UTF8String")) : "";
+    if (!us || !strstr(us, "icloud.com") || !(strstr(us, "qualify") || strstr(us, "login_or_create")))
+        return;
+    void *meth = m0(req, selReg("HTTPMethod"));
+    const char *ms = meth ? m_utf8(meth, selReg("UTF8String")) : "?";
+    void *body = m0(req, selReg("HTTPBody"));
+    unsigned long blen = body ? m_len(body, selReg("length")) : 0;
+    void *hdrs = m0(req, selReg("allHTTPHeaderFields"));
+    void *hdesc = hdrs ? m0(hdrs, selReg("description")) : NULL;
+    const char *hs = hdesc ? m_utf8(hdesc, selReg("UTF8String")) : "(null)";
+    char lbuf[1024];
+    snprintf(lbuf, sizeof(lbuf), "SESS[%s] %s %s body_len=%lu hdrs=%.700s", tag, ms ? ms : "?", us, blen, hs ? hs : "(null)");
+    icloud_diag_log(lbuf);
+    if (body && blen > 0) {
+        const char *(*m_bytes)(void *, void *) = (const char *(*)(void *, void *))msg;
+        const char *bb = m_bytes(body, selReg("bytes"));
+        if (bb && !strstr(bb, "password")) {
+            char bbuf[600];
+            size_t cp = blen < sizeof(bbuf) - 1 ? (size_t)blen : sizeof(bbuf) - 1;
+            memcpy(bbuf, bb, cp); bbuf[cp] = '\0';
+            icloud_diag_log(bbuf);
+        }
+    }
+}
+
+static void *(*o_sess_dt_ch)(void *, void *, void *, void *) = NULL;  /* dataTaskWithRequest:completionHandler: */
+static void *w_sess_dt_ch(void *self, void *cmd, void *req, void *handler) {
+    sess_log_request("dt_ch", req);
+    return o_sess_dt_ch ? o_sess_dt_ch(self, cmd, req, handler) : NULL;
+}
+
+static void *(*o_sess_dt)(void *, void *, void *) = NULL;  /* dataTaskWithRequest: (delegate-based) */
+static void *w_sess_dt(void *self, void *cmd, void *req) {
+    sess_log_request("dt", req);
+    return o_sess_dt ? o_sess_dt(self, cmd, req) : NULL;
+}
+
+#endif
 
 static void *w_aa_resp_init(void *self, void *cmd, void *httpResp, void *data) {
     void *(*selReg)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
@@ -214,6 +308,7 @@ static void *w_aa_resp_init(void *self, void *cmd, void *httpResp, void *data) {
                 char dbuf[256];
                 snprintf(dbuf, sizeof(dbuf), "AADeviceInfo udid=%s serial=%s", us2 ? us2 : "(null)", ss2 ? ss2 : "(null)");
                 icloud_diag_log(dbuf);
+                SB_IDENT("resp");
             }
         }
     }
@@ -248,6 +343,13 @@ static void try_hook_appleaccount(const struct mach_header *mh, intptr_t slide) 
     void *connCls = getCls("NSURLConnection");
     void *mconn = connCls ? getInst(connCls, selReg("initWithRequest:delegate:")) : NULL;
     if (mconn && !o_nsurlconn_init) o_nsurlconn_init = (void *(*)(void *, void *, void *, void *))setImp(mconn, (void *)w_nsurlconn_init);
+#if SKEUSE_SIGNIN_TRACE
+    void *sessCls = getCls("NSURLSession");
+    void *mdtch = sessCls ? getInst(sessCls, selReg("dataTaskWithRequest:completionHandler:")) : NULL;
+    if (mdtch && !o_sess_dt_ch) o_sess_dt_ch = (void *(*)(void *, void *, void *, void *))setImp(mdtch, (void *)w_sess_dt_ch);
+    void *mdt = sessCls ? getInst(sessCls, selReg("dataTaskWithRequest:")) : NULL;
+    if (mdt && !o_sess_dt) o_sess_dt = (void *(*)(void *, void *, void *))setImp(mdt, (void *)w_sess_dt);
+#endif
     icloud_diag_log("AppleAccount hooks installed");
 }
 
@@ -332,6 +434,33 @@ static void cfstr_to_c(void *cf, char *out, size_t cap) {
     }
 }
 
+#if SKEUSE_SIGNIN_TRACE
+/* Real (never-hooked-here) MobileGestalt identity, read fresh wherever this is called from
+ * (accountsd/Setup/Preferences -- MGCopyAnswer is only interposed for absinthed/fairplayd.N41,
+ * see hook_fp_trace below, so this always returns the true hardware answer). */
+static void log_identity_snapshot(const char *tag) {
+    void *(*mgCopy)(void *) = (void *(*)(void *))dlsym(RTLD_DEFAULT, "MGCopyAnswer");
+    void *(*mkstr)(void *, const char *, uint32_t) =
+        (void *(*)(void *, const char *, uint32_t))dlsym(RTLD_DEFAULT, "CFStringCreateWithCString");
+    void (*rel)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT, "CFRelease");
+    if (!mgCopy || !mkstr) return;
+    static const char *keys[] = { "ProductType", "SerialNumber", "UniqueDeviceID", NULL };
+    char line[640];
+    int o = snprintf(line, sizeof(line), "IDENTITY[%s]", tag ? tag : "?");
+    for (int i = 0; keys[i] && o > 0 && (size_t)o < sizeof(line); i++) {
+        void *k = mkstr(NULL, keys[i], 0x08000100);
+        void *v = k ? mgCopy(k) : NULL;
+        char vbuf[128];
+        cfstr_to_c(v, vbuf, sizeof(vbuf));
+        o += snprintf(line + o, sizeof(line) - (size_t)o, " %s=%s", keys[i], vbuf);
+        if (k && rel) rel(k);
+        if (v && rel) rel(v);
+    }
+    icloud_diag_log(line);
+}
+
+#endif
+
 static uint32_t w_io_from_path(uint32_t mp, const char *path) {
     uint32_t r = o_io_from_path ? o_io_from_path(mp, path) : 0;
     char b[256];
@@ -365,13 +494,29 @@ static int w_io_open(uint32_t svc, uint32_t task, uint32_t type, uint32_t *conn)
     return kr;
 }
 
+#if SKEUSE_SIGNIN_TRACE
+static void fp_hex(const char *tag, const void *p, size_t n) {
+    char b[400];
+    size_t o = (size_t)snprintf(b, sizeof(b), "  %s:", tag);
+    for (size_t i = 0; p && i < n && i < 128 && o + 3 < sizeof(b); i++)
+        o += (size_t)snprintf(b + o, sizeof(b) - o, "%02x", ((const unsigned char *)p)[i]);
+    fp_trace_log(b);
+}
+
+#define FP_HEX(t, p, n) fp_hex(t, p, n)
+#else
+#define FP_HEX(t, p, n) ((void)0)
+#endif
+
 static int w_io_call_struct(uint32_t conn, uint32_t sel, const void *inS, size_t inSz, void *outS, size_t *outSz) {
     size_t reqOut = outSz ? *outSz : 0;
+    FP_HEX("in", inS, inSz);
     int kr = o_io_call_struct ? o_io_call_struct(conn, sel, inS, inSz, outS, outSz) : -1;
     char b[256];
     snprintf(b, sizeof(b), "IOConnectCallStructMethod(conn=0x%x, sel=%u, inSz=%zu, outSz=%zu->%zu) -> kr=0x%x",
              conn, sel, inSz, reqOut, outSz ? *outSz : 0, kr);
     fp_trace_log(b);
+    FP_HEX("out", outS, outSz ? *outSz : 0);
     return kr;
 }
 
@@ -578,3 +723,65 @@ static void skeuse_sbfix_init(void) {
     }
     hook_passcode_objc();
 }
+
+#if SKEUSE_SIGNIN_TRACE
+/* Socket-level proxying (regular + transparent, both Wi-Fi and USB-shared) never saw accountsd's
+ * setup.icloud.com traffic at all -- its HTTPS connections don't honor the system HTTP proxy setting
+ * on this build, whatever API sends them. Interpose Secure Transport's SSLWrite/SSLRead instead: that's
+ * the plaintext/ciphertext boundary inside the SAME process, so it sees the real bytes regardless of
+ * proxy config, CA trust, or which networking class (NSURLConnection/NSURLSession/CFNetwork) is used. */
+static int ssl_hook_target(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *n = getprogname();
+        v = n && (!strcmp(n, "accountsd") || !strcmp(n, "Preferences") || !strcmp(n, "Setup") ||
+                  !strcmp(n, "absinthed") || !strcmp(n, "fairplayd.N41"));
+    }
+    return v;
+}
+static void ssl_log(const char *tag, const void *data, unsigned long len) {
+    if (!ssl_hook_target() || !data || len == 0) return;
+    const unsigned char *c = data;
+    char t[560]; unsigned k = 0;
+    unsigned long n = len < 500 ? len : 500;
+    for (unsigned long i = 0; i < n && k < sizeof(t) - 1; i++)
+        t[k++] = (c[i] >= 32 && c[i] < 127) ? (char)c[i] : '.';
+    t[k] = '\0';
+    char line[600];
+    snprintf(line, sizeof(line), "%s len=%lu %s", tag, len, t);
+    icloud_diag_log(line);
+}
+typedef int OSStatus_sb;
+typedef OSStatus_sb (*sslrw_fn)(void *, const void *, unsigned long, unsigned long *);
+static sslrw_fn o_ssl_write(void) {
+    static sslrw_fn f; static int tried;
+    if (!tried) { tried = 1; f = (sslrw_fn)dlsym(RTLD_DEFAULT, "SSLWrite"); }
+    return f;
+}
+static sslrw_fn o_ssl_read(void) {
+    static sslrw_fn f; static int tried;
+    if (!tried) { tried = 1; f = (sslrw_fn)dlsym(RTLD_DEFAULT, "SSLRead"); }
+    return f;
+}
+static OSStatus_sb my_ssl_write(void *ctx, const void *data, unsigned long len, unsigned long *processed) {
+    sslrw_fn f = o_ssl_write();
+    OSStatus_sb r = f ? f(ctx, data, len, processed) : -1;
+    ssl_log("TLSW", data, len);
+    return r;
+}
+static OSStatus_sb my_ssl_read(void *ctx, void *data, unsigned long len, unsigned long *processed) {
+    sslrw_fn f = o_ssl_read();
+    OSStatus_sb r = f ? f(ctx, data, (unsigned long)len, (unsigned long *)processed) : -1;
+    if (r == 0 && processed) ssl_log("TLSR", data, *processed);
+    return r;
+}
+/* weak_import: most processes that load this globally-injected dylib (sshd included) never link
+ * Security.framework at all. Without weak_import dyld hard-fails resolving these at load time in
+ * such a process instead of just leaving the __interpose slot unresolved -- broke SSH itself once. */
+extern OSStatus_sb SSLWrite(void *, const void *, unsigned long, unsigned long *) __attribute__((weak_import));
+extern OSStatus_sb SSLRead(void *, void *, unsigned long, unsigned long *) __attribute__((weak_import));
+#define SB_INTERPOSE(rep, orig) __attribute__((used)) static const struct { const void *r, *o; } _sbip_##rep \
+    __attribute__((section("__DATA,__interpose"))) = { (const void *)rep, (const void *)orig }
+SB_INTERPOSE(my_ssl_write, SSLWrite);
+SB_INTERPOSE(my_ssl_read, SSLRead);
+#endif

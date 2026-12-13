@@ -19,7 +19,7 @@
 # STRICT RULES:
 set -euo pipefail
 
-REPO="/Users/elywright/SkeuSE"
+REPO="/path/to/Skeuse"
 DEPLOY="$REPO/deploy/gpu_games_camera"
 OUT="${SKEUSE_APPSTORE_OUT:-$REPO/work/team/r21b_gpu_games_camera/run_appstore_$(date +%Y%m%d_%H%M%S)}"
 mkdir -p "$OUT"

@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 set -euo pipefail
-ROOT="/Users/elywright/SkeuSE"
+ROOT="/path/to/Skeuse"
 QEMU="$ROOT/emu/Inferno/build/qemu-system-aarch64-unsigned"
 DISK_DIR="$ROOT/work/emu_disk"
 BOOT_ARGS="${BOOT_ARGS:-rd=disk0s2 debug=0x14e serial=3 -v keepsyms=1 wdt=-1 amfi_get_out_of_my_way=1 cs_enforcement_disable=1}"

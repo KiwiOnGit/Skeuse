@@ -18,17 +18,17 @@
 # Build SkeuSE hybrid GPT disk image (iOS 6.1.4 ARM32 userspace + compatibility layer)
 set -euo pipefail
 
-OUT_IMG="/Users/elywright/SkeuSE/work/emu_disk/skeuse_hybrid.img"
-IOS6_MNT="/Users/elywright/SkeuSE/work/mnt_ios6"
-IOS10_MNT="/Users/elywright/SkeuSE/work/mnt_ios10"
-HYBRID_ROOT_MNT="/Users/elywright/SkeuSE/work/mnt_hybrid_root"
-HYBRID_DATA_MNT="/Users/elywright/SkeuSE/work/mnt_hybrid_data"
+OUT_IMG="/path/to/Skeuse/work/emu_disk/skeuse_hybrid.img"
+IOS6_MNT="/path/to/Skeuse/work/mnt_ios6"
+IOS10_MNT="/path/to/Skeuse/work/mnt_ios10"
+HYBRID_ROOT_MNT="/path/to/Skeuse/work/mnt_hybrid_root"
+HYBRID_DATA_MNT="/path/to/Skeuse/work/mnt_hybrid_data"
 
 mkdir -p "$(dirname "$OUT_IMG")" "$HYBRID_ROOT_MNT" "$HYBRID_DATA_MNT"
 
 # Ensure iOS 6.1.4 rootfs is mounted
 if [ ! -d "$IOS6_MNT/System" ]; then
-    hdiutil attach -readonly -nobrowse -mountpoint "$IOS6_MNT" /Users/elywright/SkeuSE/work/extracted/ios6_rootfs_rw.dmg
+    hdiutil attach -readonly -nobrowse -mountpoint "$IOS6_MNT" /path/to/Skeuse/work/extracted/ios6_rootfs_rw.dmg
 fi
 
 # Detach if previously mounted

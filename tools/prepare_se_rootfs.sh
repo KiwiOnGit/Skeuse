@@ -172,6 +172,30 @@ patch(f"{root}/System/Library/LaunchDaemons/com.apple.mobile.installd.plist", "E
 for a in ("MobileSafari", "Preferences", "Setup"):
     patch(f"{root}/Applications/{a}.app/Info.plist", "LSEnvironment")
 PY
+# 3b6. Activation: inject libSkeuSELockdownShim into lockdownd so it forces MobileGestalt
+#      ShouldHactivate=true and self-activates via its own short-circuit (no forged record, no
+#      binary patch; iPhone8,4 has no iOS 6 Apple activation record). lockdownd starts before the
+#      global setenv, so it gets the library from its own job. See docs/commcenter10.md.
+echo "[3b6/6] Injecting libSkeuSELockdownShim into com.apple.mobile.lockdown.plist for activation..."
+python3 - "$ROOTFS" <<'PY'
+import os, plistlib, shutil, sys
+root = sys.argv[1]; LIB = "/usr/lib/libSkeuSELockdownShim.dylib"
+p = f"{root}/System/Library/LaunchDaemons/com.apple.mobile.lockdown.plist"
+if not os.path.exists(p):
+    print("  skip (missing):", p)
+else:
+    bk = root + "/.skeuse_backup/r27"; os.makedirs(bk, exist_ok=True)
+    b = os.path.join(bk, "com.apple.mobile.lockdown.plist")
+    if not os.path.exists(b): shutil.copy2(p, b)
+    mode = os.stat(p).st_mode & 0o777
+    d = plistlib.load(open(p, "rb"))
+    env = d.setdefault("EnvironmentVariables", {})
+    if env.get("DYLD_INSERT_LIBRARIES") != LIB:
+        env["DYLD_INSERT_LIBRARIES"] = LIB
+        plistlib.dump(d, open(p, "wb"), fmt=plistlib.FMT_BINARY); os.chmod(p, mode)
+    print("  injected:", p)
+PY
+
 # Weather.app: re-sign without container-required (see work/team/r25_weather.md).
 if [ -f "$ROOTFS/Applications/Weather.app/Weather" ] && command -v codesign >/dev/null 2>&1; then
     codesign -f -s - --identifier com.apple.weather --entitlements "$REPO/deploy/weather_nocontainer.ent.plist" \

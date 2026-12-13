@@ -7,6 +7,12 @@ Leather, linen, felt, glossy glass. On a phone that is still fast enough to use.
 
 ---
 
+## Install it
+
+Use **Skeuse Manager** (https://github.com/KiwiOnGit/SkeuseManager): it downloads Apple's own firmware, applies the Skeuse release from this repo (`skeuse-overlay.tar`, `skeuse-kernel.delta`, `skeuse-tools.tar.gz`; no Apple files are shipped, only Skeuse's files and binary patches against your copy of iOS 6.1.4 / 10.2.1), restores the phone and boots it. It also does the tethered boot after every power-off.
+
+---
+
 ## What is this?
 
 The iPhone SE (`n69`) never shipped with iOS 6. SkeuSE makes it boot and run the real iOS 6.1.4 system anyway:

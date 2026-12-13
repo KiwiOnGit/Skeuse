@@ -393,7 +393,7 @@ Still open (not fixed anywhere yet):
 - `skeuse_veteris.c` still has the Veteris-only observers (`vet-first-bytes` logs response bodies to the app's cache dir) and the `installd-tweak`/`ms-hook` trace lines; harmless but should be gated or removed for a release.
 - Leftover debug stubs on the phone only: `/sbin/fsck.skeuse`, `/sbin/mount.skeuse`, `/usr/lib/libSkeuSECompat.dylib.{r24bak,r25bak,pre_sbfix}`, `/usr/libexec/skeuse_*.r2?bak`. Not in the repo or image.
 - Long-standing: cellular, iCloud/iMessage, Siri, App Store, Stocks NC row values, untethered boot, replace the AppSync hook with a direct libmis patch.
-- Before publishing the repo: `/Users/elywright` appears in about 8 files and device identifiers appear in many text files.
+- Before publishing the repo: `/Users/you` appears in about 8 files and device identifiers appear in many text files.
 
 ## Installs broke after reboot (fixed Dec 8 ~03:40, repo + phone)
 - Symptom: Veteris installs fail with `MISValidateSignatureAndCopyInfo failed ... 0xe8008018` (mobile_installation.log). Cause: installd is launched before `com.skeuse.substrate` runs `launchctl setenv DYLD_INSERT_LIBRARIES`, so after any reboot it ran without libSkeuSECompat (no AppSync hook, no host_info CPU fix). Restarting it by hand had hidden this.

@@ -81,21 +81,21 @@ Built from ChefKiss Inferno with custom S8000 (Apple A9) bring-up additions:
 ### Running the Emulator
 ```bash
 # Standard clean boot:
-/Users/elywright/SkeuSE/tools/run_emu.sh
+/path/to/Skeuse/tools/run_emu.sh
 
 # With AArch32 exec/spawn/mount/fault tracing enabled:
-SKEUSE_TRACE=1 /Users/elywright/SkeuSE/tools/run_emu.sh
+SKEUSE_TRACE=1 /path/to/Skeuse/tools/run_emu.sh
 
 # Per-process AArch32 syscall trace (thread id, r0-r3, r7 frame-chain backtrace):
-SKEUSE_SYSTRACE=lsd,backboardd,SpringBoard /Users/elywright/SkeuSE/tools/run_emu.sh
+SKEUSE_SYSTRACE=lsd,backboardd,SpringBoard /path/to/Skeuse/tools/run_emu.sh
 # Kernel debug traps (see docs/IOS6_ROUND2_FIXES.md):
 #   SKEUSE_LOADFAIL_BRK=1  brk on Mach-O loader LOAD_FAILURE sites
 #   SKEUSE_SIGKILL_BRK=1   spin on psignal_internal(SIGKILL); attach gdb, break 0xfffffff0074fb708
 
 # Editing the hybrid disk image on macOS:
-python3 /Users/elywright/SkeuSE/tools/gpt_mode.py 512 /Users/elywright/SkeuSE/work/emu_disk/skeuse_hybrid.img
+python3 /path/to/Skeuse/tools/gpt_mode.py 512 /path/to/Skeuse/work/emu_disk/skeuse_hybrid.img
 # (attach, mount, edit, unmount, detach)
-python3 /Users/elywright/SkeuSE/tools/gpt_mode.py 4k /Users/elywright/SkeuSE/work/emu_disk/skeuse_hybrid.img
+python3 /path/to/Skeuse/tools/gpt_mode.py 4k /path/to/Skeuse/work/emu_disk/skeuse_hybrid.img
 ```
 
 ---

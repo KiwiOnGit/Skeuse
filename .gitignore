@@ -69,3 +69,7 @@ __pycache__/
 
 docs/activation_test_plan.md
 docs/baseband_imei_notes.md
+
+# The installer lives in its own repository
+installer/
+*.whl

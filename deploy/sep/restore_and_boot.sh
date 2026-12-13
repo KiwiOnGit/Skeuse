@@ -26,7 +26,7 @@ IPSW="${IPSW:-$ROOT/work/ipsw/SkeuSE_iPhoneSE_iOS6_14D27.ipsw}"
 # -V sends pongo "xfb" (framebuffer) so the kernel can draw on screen; without it the screen stays on the pongo log. VERBOSE="" disables.
 # noop kpf leaves AMFI on, which SIGKILLs the iOS 6 init; these args are what every working boot used.
 BOOTARGS="${BOOTARGS:-debug=0x14e wdt=-1 amfi_get_out_of_my_way=1 cs_enforcement_disable=1}"
-ECID=7153268442800678
+ECID=${ECID:?set ECID to the phone ECID (decimal)}
 LOG="$ROOT/work/logs"; mkdir -p "$LOG"; TS=$(date +%H%M%S)
 cd "$TM"
 # script(1) gives turdusra1n a pty: live output (piped through tee it was buffered and lost on Ctrl-C).

@@ -19,7 +19,7 @@
 # (SpringBoard 60fps VSync grace, Snes9x EX+, Angry Birds Go!, Quake 3 Arena HD)
 set -euo pipefail
 
-REPO="/Users/elywright/SkeuSE"
+REPO="/path/to/Skeuse"
 DEPLOY="$REPO/deploy/gpu_games_camera"
 OUT="${SKEUSE_GPU_OUT:-$REPO/work/gpu_m4_prof/r21b_gpu_$(date +%Y%m%d_%H%M%S)}"
 mkdir -p "$OUT"
