@@ -11,6 +11,8 @@ Leather, linen, felt, glossy glass. On a phone that is still fast enough to use.
 
 Use **Skeuse Manager** (https://github.com/KiwiOnGit/SkeuseManager): it downloads Apple's own firmware, applies the Skeuse release from this repo (`skeuse-overlay.tar`, `skeuse-kernel.delta`, `skeuse-tools.tar.gz`; no Apple files are shipped, only Skeuse's files and binary patches against your copy of iOS 6.1.4 / 10.2.1), restores the phone and boots it. It also does the tethered boot after every power-off.
 
+> **Warning:** this erases the phone, is experimental, and boots tethered (through a computer after every power-off). Back up first. No warranty. Not affiliated with or endorsed by Apple; no Apple files are in this repository or its releases.
+
 ---
 
 ## What is this?
@@ -42,8 +44,8 @@ Verified on a real iPhone SE unless marked otherwise.
 | Camera (Front & Rear photo capture, Front & Rear video + live mic audio) | working (on-device H.264 playback WIP) |
 | Modern HTTPS everywhere (`skeuse_tlsd` BearSSL arm64 helper) | working |
 | Safari with modern WebKit (`skeuse_webd2` / CyberKit 616.1.12 over `IOSurface`) | working for modern sites, in progress |
-| Jailbreak: Cydia, iFile, Barrel, Substrate tweaks, OpenSSH, AppSync-style installs | working |
-| Veteris app store and sideloaded 32-bit apps (Angry Birds, Minecraft PE) | working |
+| Jailbreak: Cydia, MobileSubstrate tweaks, OpenSSH, AppSync Unified | working |
+| Veteris app store (optional, installed by Skeuse Manager) and sideloaded 32-bit apps | working |
 | Cellular, iCloud/iMessage (live 10.2.1 SEP + `adid10`/`mobileactivationd10`), Siri, App Store | in progress |
 
 The full, dated lists live in [WORKING.md](WORKING.md) (what works) and [TODO.md](TODO.md) (what does not).
