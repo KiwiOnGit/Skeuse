@@ -9,9 +9,9 @@ Leather, linen, felt, glossy glass. On a phone that is still fast enough to use.
 
 ## Install it
 
-Use **Skeuse Manager** (https://github.com/KiwiOnGit/SkeuseManager): it downloads Apple's own firmware, applies the Skeuse release from this repo (`skeuse-overlay.tar`, `skeuse-kernel.delta`, `skeuse-tools.tar.gz`; no Apple files are shipped, only Skeuse's files and binary patches against your copy of iOS 6.1.4 / 10.2.1), restores the phone and boots it. It also does the tethered boot after every power-off.
+Use **Skeuse Manager** (https://github.com/KiwiOnGit/SkeuseManager): it downloads Apple's firmware, builds the Skeuse image from this repo's release (`skeuse-overlay.tar`, `skeuse-kernel.delta`, `skeuse-tools.tar.gz`: Skeuse's own files plus binary patches against your copy of iOS 6.1.4 / 10.2.1), restores the phone and boots it. It also does the tethered boot after every power-off.
 
-> **Warning:** this erases the phone, is experimental, and boots tethered (through a computer after every power-off). Back up first. No warranty. Not affiliated with or endorsed by Apple; no Apple files are in this repository or its releases.
+> **Heads up:** installing erases the phone, and Skeuse boots tethered, so after every power-off you start it again from a computer. Back up first.
 
 ---
 

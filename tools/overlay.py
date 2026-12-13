@@ -4,9 +4,9 @@
 # GPL-2.0-or-later, see LICENSE.
 """Skeuse overlay: the Skeuse system image as a difference against Apple's own firmware.
 
-The image is stock iOS 6.1.4 (10B350) plus files taken from iOS 10.2.1 (14D27) plus Skeuse's own files. Only the
-last part is shipped. Apple's bytes never are: a file that equals one in iOS 10.2.1 is a reference, a patched Apple
-file is a binary delta against the user's own copy.
+The image is stock iOS 6.1.4 (10B350) plus files taken from iOS 10.2.1 (14D27) plus Skeuse's own files. The overlay
+only holds the last part: a file that equals one in iOS 10.2.1 is a reference, a patched Apple file is a binary delta
+against the copy you already have.
 
   overlay.py make  --root-tar R --data-tar D --ios6 DIR --ios10 DIR --out overlay.tar [--deploy REPO]
   overlay.py apply --overlay overlay.tar --ios6 DIR --ios10 DIR --stage DIR --owners owners.json
