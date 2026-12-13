@@ -1,4 +1,4 @@
-# SkeuSE
+# Skeuse
 
 **iOS 6.1.4 on an iPhone SE (1st gen, A9).**
 A skeuomorphic daily-driver experiment: the original iOS 6 userland (32-bit `armv7s`) running on a patched iOS 10.2.1 `arm64` kernel, tethered-booted from DFU.
@@ -17,7 +17,7 @@ Use **Skeuse Manager** (https://github.com/KiwiOnGit/SkeuseManager): it download
 
 ## What is this?
 
-The iPhone SE (`n69`) never shipped with iOS 6. SkeuSE makes it boot and run the real iOS 6.1.4 system anyway:
+The iPhone SE (`n69`) never shipped with iOS 6. Skeuse makes it boot and run the real iOS 6.1.4 system anyway:
 
 - **Kernel:** the iOS 10.2.1 kernelcache for the SE, patched at boot (`tools/patch_kernelcache_p28.py`, `p29`, `p30`, `p31_touch`) so it can host a 32-bit iOS 6 userland: commpage and shared region, code-signing relaxations, 4K-on-16K memory, sandbox/AMFI compatibility, HID/multitouch power-control, IOSurfaceAccelerator, AppleKeyStore shims, and more.
 - **Userland:** iOS 6.1.4 root filesystem, prepared and tuned by `tools/prepare_se_rootfs.sh`, with a rebuilt dyld shared cache for 16K pages.

@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Flash SkeuSE (iOS 6.1.4) onto an iPhone SE as its only OS: clean layout
+# Flash Skeuse (iOS 6.1.4) onto an iPhone SE as its only OS: clean layout
 # disk0s2 = SkeuSE_Root (3 GiB, HFS+ case-sensitive)    disk0s1 = Data (/private/var, the rest,
 set -euo pipefail
 SOCK="${1:?usage: $0 <control-socket> [--yes]}"

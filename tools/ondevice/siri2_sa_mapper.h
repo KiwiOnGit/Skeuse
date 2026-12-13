@@ -17,7 +17,7 @@
  */
 
 /* siri2_sa_mapper.h — Full iOS 10.2.1 -> iOS 6.1.4 SAObjects (AceObject) down-mapper
- * Project SkeuSE — Round 21 Delegation 2, Area A (siri2) */
+ * Project Skeuse — Round 21 Delegation 2, Area A (siri2) */
 
 #ifndef SKEUSE_SIRI2_SA_MAPPER_H
 #define SKEUSE_SIRI2_SA_MAPPER_H

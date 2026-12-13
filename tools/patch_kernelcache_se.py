@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """
-Project SkeuSE — Standalone iOS 10.2.1 (14D27) iPhone SE Kernelcache Patcher
+Project Skeuse — Standalone iOS 10.2.1 (14D27) iPhone SE Kernelcache Patcher
 Applies all verified iOS 6.1.4 (10B350) ARM32 userspace compatibility patches
 to raw decrypted iPhone SE kernelcaches:
   - N69uAP (S8000, Samsung A9): kernelcache.n69u.raw

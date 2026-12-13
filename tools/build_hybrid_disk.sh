@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Build SkeuSE hybrid GPT disk image (iOS 6.1.4 ARM32 userspace + compatibility layer)
+# Build Skeuse hybrid GPT disk image (iOS 6.1.4 ARM32 userspace + compatibility layer)
 set -euo pipefail
 
 OUT_IMG="/path/to/Skeuse/work/emu_disk/skeuse_hybrid.img"

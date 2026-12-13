@@ -296,7 +296,7 @@ static void h264_finalize(void *obj) {
 
 static CFStringRef h264_copy_debug_desc(void *obj) {
     (void)obj;
-    return p_CFStringCreateWithCString(*p_kCFAllocatorDefault, "SkeuSE H264H2 HW/SW VideoEncoder", 0x08000100);
+    return p_CFStringCreateWithCString(*p_kCFAllocatorDefault, "Skeuse H264H2 HW/SW VideoEncoder", 0x08000100);
 }
 static OSStatus h264_copy_property(void *obj, CFStringRef key, CFAllocatorRef alloc, void *valueOut) {
     (void)obj; (void)key; (void)alloc;

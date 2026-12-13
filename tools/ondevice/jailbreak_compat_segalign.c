@@ -17,7 +17,7 @@
  */
 
 /* jailbreak_compat_segalign.c — On-Device 16KB Mach-O Segalign Auditor & Patcher
- * Project SkeuSE (iOS 6.1.4 armv7s userland on iPhone SE A9 / iOS 10.2.1 arm64 16KB kernel) */
+ * Project Skeuse (iOS 6.1.4 armv7s userland on iPhone SE A9 / iOS 10.2.1 arm64 16KB kernel) */
 
 #include <dirent.h>
 #include <errno.h>

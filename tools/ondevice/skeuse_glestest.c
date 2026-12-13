@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* skeuse_glestest.c — SkeuSE GPU Milestone 3: Native OpenGL ES 2.0 on Apple A9 Metal
+/* skeuse_glestest.c — Skeuse GPU Milestone 3: Native OpenGL ES 2.0 on Apple A9 Metal
  * Loads the un-shadowed iOS 10 OpenGLE1.framework -> GLEngin1.bundle -> */
 #include <stdint.h>
 #include <stdio.h>
@@ -51,7 +51,7 @@ typedef uint32_t GLbitfield;
 #define GL_TRIANGLES              0x0004
 
 int main(void) {
-    printf("skeuse_glestest: SkeuSE Milestone 3 OpenGL ES 2.0 on Apple A9 Metal\n");
+    printf("skeuse_glestest: Skeuse Milestone 3 OpenGL ES 2.0 on Apple A9 Metal\n");
 
     void *hObjc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY);
     void *hFound = dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", RTLD_LAZY);

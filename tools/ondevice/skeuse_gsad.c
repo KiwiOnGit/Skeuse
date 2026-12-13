@@ -17,7 +17,7 @@
  */
 
 /* skeuse_gsad.c (DRAFT — work/team/drafts/, NOT applied to tools/ or deploy/)
- * arm64 GrandSlam (GSA) 2FA helper daemon for SkeuSE. */
+ * arm64 GrandSlam (GSA) 2FA helper daemon for Skeuse. */
 
 #include <stdint.h>
 #include <stddef.h>

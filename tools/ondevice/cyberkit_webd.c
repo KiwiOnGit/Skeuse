@@ -2030,7 +2030,7 @@ static void handle_client(int cfd) {
                     w = req.width; h = req.height; sc = req.scale_x100;
                 }
                 t->width = w; t->height = h; t->scale_x100 = sc;
-                snprintf(t->title, sizeof(t->title), "SkeuSE (%s)",
+                snprintf(t->title, sizeof(t->title), "Skeuse (%s)",
                          g_mode == MODE_WEBKIT10 ? "CyberKit16" : "Smoke");
                 if (g_mode == MODE_WEBKIT10) webkit10_ensure_view(t);
                 if (tab_alloc_surface(t, w, h) == 0 && render_tab(t) == 0) {

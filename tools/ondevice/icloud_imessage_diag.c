@@ -17,7 +17,7 @@
  */
 
 /* icloud_imessage_diag.c — Credential-Free, Non-Identifying iOS 6 Diagnostic CLI
- * Target: armv7s-apple-ios6.0 (Project SkeuSE, iPhone SE iPhone8,4) */
+ * Target: armv7s-apple-ios6.0 (Project Skeuse, iPhone SE iPhone8,4) */
 
 #include <stdint.h>
 #include <stddef.h>

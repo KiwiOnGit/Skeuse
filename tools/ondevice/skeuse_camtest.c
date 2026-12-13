@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* skeuse_camtest.c — SkeuSE Camera Milestone 1 On-Device Bring-Up Test (armv7s)
+/* skeuse_camtest.c — Skeuse Camera Milestone 1 On-Device Bring-Up Test (armv7s)
  * Drives iOS 10's AppleH6CamInUserClient directly from 32-bit armv7s userland: */
 #include <stdint.h>
 #include <stddef.h>
@@ -394,7 +394,7 @@ int main(int argc, char **argv) {
     const char *sf_override = (argc > 2 && argv[2][0]) ? argv[2] : NULL;
     char pathbuf[512];
 
-    printf("[camtest] === SkeuSE Camera Milestone 1 (armv7s, AppleH6CamIn) ===\n");
+    printf("[camtest] === Skeuse Camera Milestone 1 (armv7s, AppleH6CamIn) ===\n");
     printf("[camtest] asset_dir=%s\n", asset_dir);
 
     if (resolve_symbols() != 0) return 1;

@@ -17,7 +17,7 @@
  */
 
 /* cellular2_ct_state.h — CoreTelephony (CT) server-side state machine & honest status
- * reporting for Project SkeuSE (Round 21b cellular2). */
+ * reporting for Project Skeuse (Round 21b cellular2). */
 
 #ifndef SKEUSE_CELLULAR2_CT_STATE_H
 #define SKEUSE_CELLULAR2_CT_STATE_H

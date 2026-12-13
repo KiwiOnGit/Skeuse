@@ -15,12 +15,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# probe_cellular2.sh — On-device probe for Project SkeuSE cellular2 (iPhone SE N69AP).
+# probe_cellular2.sh — On-device probe for Project Skeuse cellular2 (iPhone SE N69AP).
 # Uses ONLY full binary paths; zero grep/sed/awk calls.
 # Status: Built, not verified on device.
 
 /bin/echo "================================================================"
-/bin/echo " SkeuSE cellular2 On-Device Probe (HSIC / Baseband / PDP / CT)"
+/bin/echo " Skeuse cellular2 On-Device Probe (HSIC / Baseband / PDP / CT)"
 /bin/echo "================================================================"
 
 /bin/echo "[1/5] Baseline IORegistry + BSD interface inspection (cellular2_probe)"

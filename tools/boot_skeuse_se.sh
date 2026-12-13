@@ -24,7 +24,7 @@ BOOT="$ROOT/work/se_boot"
 KC="$BOOT/kernelcache.skeuse.n69${1:+.$1}.img4"
 [ -f "$KC" ] || { echo "no such kernel: $KC"; exit 1; }
 
-echo "=== Project SkeuSE Tethered Boot (iPhone SE n69ap) ==="
+echo "=== Project Skeuse Tethered Boot (iPhone SE n69ap) ==="
 "$TOOLS/irecovery" -q | grep -E "PRODUCT|MODEL|MODE|CPID"
 "$TOOLS/gaster" pwn
 "$TOOLS/gaster" reset

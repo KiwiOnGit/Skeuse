@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Project SkeuSE — Non-Destructive One-Time A9 Blackbird SEP Block Capture Wrapper
+# Project Skeuse — Non-Destructive One-Time A9 Blackbird SEP Block Capture Wrapper
 # Target: iPhone SE (1st gen, iPhone8,4, N69AP, Apple A9 S8003, CPID: 0x8003)
 
 set -euo pipefail
@@ -29,7 +29,7 @@ for arg in "$@"; do
         *restore*|*idevicerestore*|*turdus_merula*|*futurerestore*|*erase*|*wipe*|*flash*|*downgrade*|*repartition*|-r|-w|--restore|--erase|--wipe|--flash|--downgrade)
             echo "SAFETY BLOCK: Refusing potentially destructive argument: '$arg'" >&2
             echo "This script ONLY performs read-only SEP block capture (--get-shcblock / --get-pteblock)." >&2
-            echo "NEVER run turdus_merula restore / idevicerestore on SkeuSE NAND!" >&2
+            echo "NEVER run turdus_merula restore / idevicerestore on Skeuse NAND!" >&2
             exit 99
             ;;
     esac
@@ -41,7 +41,7 @@ if [ -d "$SCRIPT_DIR/../../work/se_boot" ] || [ -d "$SCRIPT_DIR/../../ipsw" ]; t
 elif [ -d "$SCRIPT_DIR/../work/se_boot" ] || [ -d "$SCRIPT_DIR/../ipsw" ]; then
     ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 else
-    echo "ERROR: Cannot locate Project SkeuSE repo root from $SCRIPT_DIR" >&2
+    echo "ERROR: Cannot locate Project Skeuse repo root from $SCRIPT_DIR" >&2
     exit 1
 fi
 
@@ -112,7 +112,7 @@ reject_if_restore_binary() {
         case "$candidate" in
             *idevicerestore*|*turdus_merula*|*futurerestore*|*restore*)
                 echo "SAFETY BLOCK: $label points to restore engine '$path' (resolved: '$real_path')!" >&2
-                echo "NEVER invoke idevicerestore / turdus_merula restore on SkeuSE NAND!" >&2
+                echo "NEVER invoke idevicerestore / turdus_merula restore on Skeuse NAND!" >&2
                 exit 99
                 ;;
         esac

@@ -17,7 +17,7 @@
  */
 
 /* libSkeuSE2FA.c (DRAFT — work/team/drafts/, NOT applied to tools/ or deploy/)
- * Native iOS 6 Two-Factor Authentication (2FA) client hook library for SkeuSE. */
+ * Native iOS 6 Two-Factor Authentication (2FA) client hook library for Skeuse. */
 
 #include <stdint.h>
 #include <stddef.h>

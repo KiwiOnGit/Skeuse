@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # test_siri2_ondevice.sh — Staged on-device bring-up & verification for siri2
-# Project SkeuSE — Round 21 Delegation 2, Area A (siri2)
+# Project Skeuse — Round 21 Delegation 2, Area A (siri2)
 
 BRIDGE="/usr/libexec/skeuse_siribridge2"
 AUDIO32="/usr/libexec/skeuse_siri_audio32_2"

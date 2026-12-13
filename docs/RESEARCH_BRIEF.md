@@ -1,4 +1,4 @@
-# SkeuSE research brief: open problems as of 2026-12-06
+# Skeuse research brief: open problems as of 2026-12-06
 
 A briefing for a research agent working through this repo. It lists every known open issue on the real-device boot, what's been established, what's been ruled out, and where to look. Treat [docs/] (top "Round 3" block) as the running log. This file is the structured summary.
 
@@ -20,7 +20,7 @@ Current state: the kernel boots, launchd starts about 44 daemons, and backboardd
 
 | What | Where |
 |---|---|
-| Kernel patcher (stock → SkeuSE) | `tools/patch_kernelcache_se.py` (patches 1–15+, caves) |
+| Kernel patcher (stock → Skeuse) | `tools/patch_kernelcache_se.py` (patches 1–15+, caves) |
 | Emulator kernel patches (QEMU "Inferno", s8000) | `emu/Inferno/hw/arm/apple-silicon/kernel_patches.c` |
 | Deployed kernel | `work/se_boot/kernelcache.skeuse.n69.img4`, built from stock + `work/se_boot/kc.norenames.bpatch` (`offset old new` per line) |
 | img4 build | body = raw minus the trailing 49152 bytes (`extra.n69.bin`). `pyimg4 im4p create -f rkrn -d KernelCacheBuilder-1162.30.1 --lzss --extra extra.n69.bin`, then `pyimg4 img4 create -m work/se_boot/IM4M`. Python: `tools/venv/bin/python` |

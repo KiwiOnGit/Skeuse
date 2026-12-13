@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # jailbreak_compat_hook.sh — Opt-in APT/dpkg & launchd hook for 16KB Mach-O segalign patching
-# Project SkeuSE — BUILT, NOT VERIFIED ON DEVICE.
+# Project Skeuse — BUILT, NOT VERIFIED ON DEVICE.
 # Uses ONLY full binary paths and POSIX /bin/sh built-ins (NO grep/sed/awk).
 # Off-switch: touch /private/var/tmp/skeuse_no_jb_segalign
 

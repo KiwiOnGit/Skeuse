@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* cellular_bbd2.c — Stage 2 arm64 cellular baseband daemon & CLI for Project SkeuSE
+/* cellular_bbd2.c — Stage 2 arm64 cellular baseband daemon & CLI for Project Skeuse
  * (iPhone SE N69AP / Qualcomm MDM9625M / Mav10). */
 
 #include "cellular_qmi.h"

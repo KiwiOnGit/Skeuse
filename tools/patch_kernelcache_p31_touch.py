@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """
-p31_touch kernel patch for Project SkeuSE (iOS 6.1.4 on iPhone SE n69 / S8003, iOS 10.2.1 kernel).
+p31_touch kernel patch for Project Skeuse (iOS 6.1.4 on iPhone SE n69 / S8003, iOS 10.2.1 kernel).
 
 Layers on top of a kernel built with `tools/patch_kernelcache_p30.py`
 (e.g. `work/se_boot/raw/p32_cydia.raw`, which includes p28 + p29 camera + p30 Cydia).

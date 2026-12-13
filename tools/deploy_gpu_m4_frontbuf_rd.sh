@@ -69,6 +69,6 @@ done
 EOF
 } | R /bin/sh -s
 if [ $NOREBOOT = 0 ]; then
-  echo "Rebooting the ramdisk cleanly (writes persist); then boot SkeuSE the usual way."
+  echo "Rebooting the ramdisk cleanly (writes persist); then boot Skeuse the usual way."
   R /sbin/reboot || true
 fi

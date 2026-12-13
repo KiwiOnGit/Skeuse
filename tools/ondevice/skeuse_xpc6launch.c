@@ -195,7 +195,7 @@ static unsigned miss_count(const char *name) {
     return 0;
 }
 /* iOS 10 servers that run beside an iOS 6 one of the same name (different protocol): iOS 10 children
- * look up / check in the SkeuSE name instead. */
+ * look up / check in the Skeuse name instead. */
 static const char *remap(const char *n) {
     static const char *map[][2] = {
         { "com.apple.securityd", "com.skeuse.securityd10" },

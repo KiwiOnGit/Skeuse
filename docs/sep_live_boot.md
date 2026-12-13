@@ -1,6 +1,6 @@
 # Live iOS 10.2.1 SEP on the iPhone SE (A9): how the blocks were captured
 
-Goal: run the iOS 10.2.1 sepOS (needed by the iOS 10.2.1 activation daemon) under the tethered SkeuSE boot.
+Goal: run the iOS 10.2.1 sepOS (needed by the iOS 10.2.1 activation daemon) under the tethered Skeuse boot.
 Nothing here writes to the phone's storage. Only RAM-side exploits and two 288-byte blocks are involved.
 
 ## Tools
@@ -24,7 +24,7 @@ Do NOT add `-o/--tethered` or `-w/--downgrade` to `turdus_merula`: that starts a
 - After any failed run the phone sits in soft-DFU (ERROR_CODE 24) and needs a fresh hardware DFU. A pwned DFU (gaster) is refused by `turdusra1n` (ERROR_CODE 25).
 
 ## Boot with the live SEP
-`deploy/sep/boot_skeuse_se_sep.sh p32_livesep`: stage 1 `turdusra1n -T -X -P pteblock -p sep.im4p` (SEPROM exploit, leaves PongoOS up), stage 2 `pongoterm` sends the SkeuSE DeviceTree + kernel and `bootx`. Status: stage 1 flags untested on the phone.
+`deploy/sep/boot_skeuse_se_sep.sh p32_livesep`: stage 1 `turdusra1n -T -X -P pteblock -p sep.im4p` (SEPROM exploit, leaves PongoOS up), stage 2 `pongoterm` sends the Skeuse DeviceTree + kernel and `bootx`. Status: stage 1 flags untested on the phone.
 Kernel: `tools/r27_livesep_kernel.py work/se_boot/raw/p32_cam.raw work/se_boot/raw/p32_livesep.raw` (stock AppleKeyStore body, keywrap shim and sel-17 bridge kept), packed to img4 like `tools/build_kernel_se.sh` step 3.
 Fallback: `tools/boot_skeuse_se.sh p31_cam`.
 

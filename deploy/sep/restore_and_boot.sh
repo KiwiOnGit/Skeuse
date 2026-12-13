@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# SkeuSE IPSW restore + tethered boot, one stage at a time, each logged to work/logs/.
+# Skeuse IPSW restore + tethered boot, one stage at a time, each logged to work/logs/.
 #   deploy/sep/restore_and_boot.sh [restore|blocks|boot|all]
 # Run it in a real Terminal: turdusra1n needs DFU re-entry (power+home 4 s, home 10 s) before every stage.
 set -uo pipefail

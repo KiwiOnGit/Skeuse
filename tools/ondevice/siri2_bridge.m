@@ -17,7 +17,7 @@
  */
 
 /* siri2_bridge.m — arm64 skeuse_siribridge2 daemon (iOS 10.2.1 arm64ul)
- * Project SkeuSE — Round 21 Delegation 2, Area A (siri2) */
+ * Project Skeuse — Round 21 Delegation 2, Area A (siri2) */
 
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>

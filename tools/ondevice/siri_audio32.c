@@ -17,7 +17,7 @@
  */
 
 /* siri_audio32.c — armv7s skeuse_siri_audio32 (iOS 6.1.4 native AudioQueue)
- * Project SkeuSE — Area 1 (Siri Bridge, Stage 3) */
+ * Project Skeuse — Area 1 (Siri Bridge, Stage 3) */
 
 #include <CoreFoundation/CoreFoundation.h>
 

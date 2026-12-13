@@ -17,7 +17,7 @@
  */
 
 /* cellular2_ccbridge.c — Minimal CommCenter-compatible CoreTelephony XPC shim
- * for Project SkeuSE (iOS 6.1.4 armv7s, Round 21b cellular2). */
+ * for Project Skeuse (iOS 6.1.4 armv7s, Round 21b cellular2). */
 
 #include "cellular2_ct_state.h"
 #include "cellular2_pdp.h"

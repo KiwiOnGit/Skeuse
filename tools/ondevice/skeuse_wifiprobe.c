@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// skeuse_wifiprobe: live diagnostic probe for en0 / Apple80211 on SkeuSE (iOS 6.1.4 / iOS 10.2.1 kernel).
+// skeuse_wifiprobe: live diagnostic probe for en0 / Apple80211 on Skeuse (iOS 6.1.4 / iOS 10.2.1 kernel).
 // Queries SIOCGIFFLAGS, POWER, COUNTRY_CODE, STATE, OP_MODE, SSID, SUPPORTED_CHANNELS,
 // then runs FAST_SCAN (scan_type=3) and ACTIVE broadcast scan (scan_type=1) via SET IOC 10
 // and drains GET IOC 11 (SCAN_RESULT, 0x8c B). Pass --up to set IFF_UP via SIOCSIFFLAGS if down.

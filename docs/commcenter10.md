@@ -1,4 +1,4 @@
-# iOS 10.2.1 CommCenter on SkeuSE (APPROACHES.md section 13 A)
+# iOS 10.2.1 CommCenter on Skeuse (APPROACHES.md section 13 A)
 
 Why: iOS 6 `CommCenterLite` is modem-less, so lockdownd's baseband queries failed (`1.45`) and Setup could not activate. iOS 10's CommCenter drives the Mav10 itself.
 

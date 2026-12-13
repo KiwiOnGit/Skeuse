@@ -1,8 +1,8 @@
-# Project SkeuSE — iOS 6.1.4 on iPhone SE (2016) Bring-Up & Deployment Guide
+# Project Skeuse — iOS 6.1.4 on iPhone SE (2016) Bring-Up & Deployment Guide
 
 ## 1. Architecture Summary
 
-Project SkeuSE boots **iOS 6.1.4 (`10B350`, iPhone 5 `armv7s` ARM32 userspace)** natively on the **iOS 10.2.1 (`14D27`, `xnu-3789.42.2~1/RELEASE_ARM64_S8000`) iPhone SE (2016) ARM64 kernel** with native Apple A9 (`S8000` / `S8003`) drivers.
+Project Skeuse boots **iOS 6.1.4 (`10B350`, iPhone 5 `armv7s` ARM32 userspace)** natively on the **iOS 10.2.1 (`14D27`, `xnu-3789.42.2~1/RELEASE_ARM64_S8000`) iPhone SE (2016) ARM64 kernel** with native Apple A9 (`S8000` / `S8003`) drivers.
 
 ### Verified Emulated Bring-Up State
 - **Kernel & A9 Drivers:** Clean boot through TZ1/KPP, `corecrypto.kext` FIPS POST, AMFI/CS bypass, AIC, GPIO, AES, SPI, I2C, MIPI-DSIM, `IOMobileFramebuffer` / `AppleDisplayPipe`, `AppleARMBacklight`, DARTs (`disp0`, `scaler`, `jpeg`, `apcie0..3`), `AppleS8000PCIe`, `AppleNVMeMMU`, `AppleEmbeddedNVMeController` (all 7 S3E NVMe namespaces validated, `Setting NAND status to Ready`), `AppleD2255PMU`, and `AppleSEPManager`.

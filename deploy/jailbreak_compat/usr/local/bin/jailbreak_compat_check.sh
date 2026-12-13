@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # jailbreak_compat_check.sh — On-Device Jailbreak & Substrate Compatibility Checker
-# Project SkeuSE (iOS 6.1.4 armv7s on iPhone SE A9 / iOS 10.2.1 arm64 16KB kernel)
+# Project Skeuse (iOS 6.1.4 armv7s on iPhone SE A9 / iOS 10.2.1 arm64 16KB kernel)
 
 PASS=0
 WARN=0
@@ -27,7 +27,7 @@ warn() { WARN=$((WARN + 1)); printf "[WARN] %s\n" "$1"; }
 fail() { FAIL=$((FAIL + 1)); printf "[FAIL] %s\n" "$1"; }
 info() { printf "[INFO] %s\n" "$1"; }
 
-printf "=== Project SkeuSE: jailbreak_compat on-device audit ===\n"
+printf "=== Project Skeuse: jailbreak_compat on-device audit ===\n"
 
 # 1. Kernel & page size
 if [ -x /bin/uname ]; then

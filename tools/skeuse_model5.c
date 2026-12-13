@@ -38,7 +38,7 @@ extern void _dyld_register_func_for_add_image(void (*f)(const struct mach_header
 #define APP_PREFIX_1         "/var/mobile/Applications/"
 #define APP_PREFIX_2         "/private/var/mobile/Applications/"
 
-/* iPhone5,1 / N41AP matches SkeuSE's 10B350 N41 rootfs capabilities 1:1.
+/* iPhone5,1 / N41AP matches Skeuse's 10B350 N41 rootfs capabilities 1:1.
  * Swap to "iPhone5,2" / "N42AP" if CDMA/Global iPhone 5 identity is preferred. */
 #define SKEUSE_SPOOF_MACHINE "iPhone5,1"
 #define SKEUSE_SPOOF_MODEL   "N41AP"

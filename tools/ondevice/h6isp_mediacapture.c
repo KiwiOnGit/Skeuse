@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* h6isp_mediacapture.c — SkeuSE Camera Milestone 2 (32-bit armv7s)
+/* h6isp_mediacapture.c — Skeuse Camera Milestone 2 (32-bit armv7s)
  * Pure 32-bit armv7s MediaCapture plugin loaded in-process by iOS 6.1.4 */
 
 #include <stdint.h>

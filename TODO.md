@@ -1,4 +1,4 @@
-# SkeuSE TODO: iOS 6.1.4 on iPhone SE (n69)
+# Skeuse TODO: iOS 6.1.4 on iPhone SE (n69)
 
 See [WORKING.md](WORKING.md) for what already works. Open work collected from [docs/], [TODO.md](TODO.md), [docs/], `docs/` and on-device testing.
 Last updated Dec 7. **Current tested kernel: `work/se_boot/kernelcache.skeuse.n69.p29_r10_aop_aes.img4`** (unified next-boot kernel ready: **`work/se_boot/kernelcache.skeuse.n69.p29_r10_aop_a64_aes.img4`**, built in one command via `tools/build_kernel_se.sh`). Confirmed live on device: **Wi-Fi**, **Bluetooth + AirPods**, **AOP/M9 Motion Sensors (Rotation + Compass)**, **Cydia + Substrate + PreferenceLoader + Tweaks (StatusColor)**, **Microphone + Voice Memos (records/saves/plays back)**, **Camera ISP (`H6ISP.mediacapture` BGRA live preview + `StillImageCaptureNow` verified E2E PASS + `H264H2.videoencoder` verified PASS & Apple VT decode 3/3)**, and **GPU Milestone 1 Stage A PASS (`AGXG5P_C0`, `1339 MB`) + Milestone 2 100% staged**. Default safe kernel without opt-in keychain shims: `kernelcache.skeuse.n69.p29_r9.img4`.
@@ -442,7 +442,7 @@ Still open (not fixed anywhere yet):
 - How the SEP blocks were captured: docs/sep_live_boot.md.
 - Flash image rebuilt Dec 8 06:25 with every tonight fix (mtpower lib, N69.mtprops, installd env, Weather re-sign, camera, user payload): root.tar sha256 e9814a71…8e20 (2.53 GB), data.tar bdeded19…933e; previous tars in work/flash/prev_r27/. Not flashed. Plan: after the tethered 10.2.1 restore + post-restore blocks, flash with tools/flash_skeuse.sh, boot with live SEP.
 
-## Dec 8: SkeuSE IPSW
+## Dec 8: Skeuse IPSW
 - [x] `tools/build_skeuse_ipsw.py` -> `work/ipsw/SkeuSE_iPhoneSE_iOS6_14D27.ipsw` (1.5 GB). turdus_merula `--ipsw-info` parses it; OS dmg has Apple's GPT map, clean `fsck_hfs`, all 56k owners verified. See docs/skeuse_ipsw.md.
 - [ ] Restore it on the phone (needs DFU) and check restore steps (ASR, fixup var), then `-TP` boot; kpf vs our patched kernel is the main unknown.
 - [x] `tools/make_kpf_variants.py` -> `work/tm_mods/kpf_noop.bin`; accepted by `turdusra1n -K` validation. [ ] On-device: `-TP <pte> -K kpf_noop.bin` with our kernelcache installed (IPSW restore installs it; ramdisk-flashed phone needs it copied to /System/Library/Caches/com.apple.kernelcaches/kernelcache).

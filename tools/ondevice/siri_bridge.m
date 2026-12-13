@@ -17,7 +17,7 @@
  */
 
 /* siri_bridge.m — arm64 skeuse_siribridge daemon (iOS 10.2.1 arm64ul)
- * Project SkeuSE — Area 1 (Siri Bridge, Stage 2) */
+ * Project Skeuse — Area 1 (Siri Bridge, Stage 2) */
 
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>

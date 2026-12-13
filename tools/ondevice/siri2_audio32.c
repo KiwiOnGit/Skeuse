@@ -17,7 +17,7 @@
  */
 
 /* siri2_audio32.c — armv7s skeuse_siri_audio32_2 (iOS 6.1.4 native AudioQueue)
- * Project SkeuSE — Round 21 Delegation 2, Area A (siri2) */
+ * Project Skeuse — Round 21 Delegation 2, Area A (siri2) */
 
 #include <CoreFoundation/CoreFoundation.h>
 

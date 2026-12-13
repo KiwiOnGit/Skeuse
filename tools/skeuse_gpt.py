@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""GPT builder for the iOS 6-only SkeuSE layouts on an iPhone SE (NVMe, 4096-byte blocks).
+"""GPT builder for the iOS 6-only Skeuse layouts on an iPhone SE (NVMe, 4096-byte blocks).
 
 Input is the phone's own GPT as read from the SSH ramdisk:
     head.bin = LBAs 0..5 of /dev/rdisk0 (protective MBR, primary header, entries)

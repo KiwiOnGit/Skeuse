@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* cellular2_pdp.h — PDP context state machine for Project SkeuSE (Round 21b cellular2).
+/* cellular2_pdp.h — PDP context state machine for Project Skeuse (Round 21b cellular2).
  * Implements the data-session lifecycle: */
 
 #ifndef SKEUSE_CELLULAR2_PDP_H

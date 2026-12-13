@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """
-p30 kernel patch for Project SkeuSE (iOS 6.1.4 on iPhone SE n69 / S8003, iOS 10.2.1 kernel).
+p30 kernel patch for Project Skeuse (iOS 6.1.4 on iPhone SE n69 / S8003, iOS 10.2.1 kernel).
 
 Layers on top of a kernel built with `tools/patch_kernelcache_p29.py`
 (e.g. `work/se_boot/raw/p32_cam.raw`, which includes p28 + p29 camera sel=4 & sel=0 fixes).

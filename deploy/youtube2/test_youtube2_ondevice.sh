@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# On-device verification script for SkeuSE YouTube v2 (youtube2_protocol.c).
+# On-device verification script for Skeuse YouTube v2 (youtube2_protocol.c).
 # Uses full binary paths only; no grep, sed, or awk required on the phone.
 # Status: built, not verified on device.
 
@@ -24,7 +24,7 @@ PREFS="/var/mobile/Library/Preferences/com.skeuse.youtube.plist"
 DYLIB="/usr/lib/libSkeuSECompat.dylib"
 LOG="/var/log/syslog"
 
-echo "=== SkeuSE youtube2 on-device preflight ==="
+echo "=== Skeuse youtube2 on-device preflight ==="
 
 if [ -f "$DYLIB" ]; then
   /bin/ls -la "$DYLIB"

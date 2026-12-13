@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Build the Cydia + OpenSSH bootstrap for the SkeuSE iOS 6 image from verified Telesphoreo debs.
+"""Build the Cydia + OpenSSH bootstrap for the Skeuse iOS 6 image from verified Telesphoreo debs.
 usage: tools/build_jb_bootstrap.py
   in:  work/jb/debs/*.deb (apt.saurik.com, MD5-checked against the repo index)
        work/se_staging_rootfs (to know which root directories already exist)

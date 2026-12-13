@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import a folder of .m4a/.mp3 files into the SkeuSE phone's iOS 6 music library over SSH (iproxy 2222:22).
+"""Import a folder of .m4a/.mp3 files into the Skeuse phone's iOS 6 music library over SSH (iproxy 2222:22).
 Usage: tools/import_music.py <folder>   (needs: pip install mutagen). Copies files to iTunes_Control/Music/F00..F49 and writes
 rows into MediaLibrary.sqlitedb (no ML3 virtual-table access needed: playlists are untouched)."""
 import os, sys, re, time, random, sqlite3, subprocess, tempfile, shutil

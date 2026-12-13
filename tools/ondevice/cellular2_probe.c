@@ -17,7 +17,7 @@
  */
 
 /* cellular2_probe.c — On-device arm64 (/usr/lib/dyld64) hardware & cellular stack inspector
- * for Project SkeuSE (Round 21b cellular2). */
+ * for Project Skeuse (Round 21b cellular2). */
 
 #include "cellular2_ct_state.h"
 
@@ -261,7 +261,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--bbd") == 0) do_bbd = true;
     }
 
-    printf("=== SkeuSE cellular2_probe (arm64 / dyld64) ===\n");
+    printf("=== Skeuse cellular2_probe (arm64 / dyld64) ===\n");
     printf("Off-switch bbd     (%s): %s\n",
            CELLULAR2_BBD_OFF_SWITCH,
            access(CELLULAR2_BBD_OFF_SWITCH, F_OK) == 0 ? "PRESENT (disabled)" : "absent");

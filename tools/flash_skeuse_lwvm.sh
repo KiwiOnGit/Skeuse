@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Flash SkeuSE (iOS 6.1.4) into the LwVM slices left by a tethered 10.2.1 restore (turdus_merula -o):
+# Flash Skeuse (iOS 6.1.4) into the LwVM slices left by a tethered 10.2.1 restore (turdus_merula -o):
 # disk0s1s1 = root (3.4 GiB)    disk0s1s2 = /private/var (11 GiB). No partition table is written.
 set -euo pipefail
 SOCK="${1:?usage: $0 <control-socket> [--yes]}"

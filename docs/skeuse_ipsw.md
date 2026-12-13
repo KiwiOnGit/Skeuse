@@ -1,4 +1,4 @@
-# SkeuSE IPSW (one-command restore with turdus_merula)
+# Skeuse IPSW (one-command restore with turdus_merula)
 
 `tools/build_skeuse_ipsw.py` turns the stock iPhone SE 10.2.1 (14D27) IPSW into `work/ipsw/SkeuSE_iPhoneSE_iOS6_14D27.ipsw`.
 Everything stays stock (10.2.1 SEP, restore ramdisk, restore kernel, iBoot/LLB, baseband) except:

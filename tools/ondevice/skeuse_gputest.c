@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* skeuse_gputest.c — SkeuSE Milestone 1 Native Apple A9 GPU Bring-Up Test (armv7s)
+/* skeuse_gputest.c — Skeuse Milestone 1 Native Apple A9 GPU Bring-Up Test (armv7s)
  * Stage A: Raw IOAccelerat10 + AGXAcceleratorG5P_C0 kernel handshake */
 #include <stdint.h>
 #include <stddef.h>
@@ -352,7 +352,7 @@ static int run_stage_bc(void) {
 }
 
 int main(void) {
-    printf("skeuse_gputest: SkeuSE Milestone 1 Apple A9 GPU Bring-Up\n");
+    printf("skeuse_gputest: Skeuse Milestone 1 Apple A9 GPU Bring-Up\n");
     if (run_stage_a() != 0) {
         printf("skeuse_gputest: Stage A failed, stopping.\n");
         return 1;

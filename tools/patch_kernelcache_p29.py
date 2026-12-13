@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """
-p29 kernel patch for Project SkeuSE (iOS 6.1.4 on iPhone SE n69 / S8003, iOS 10.2.1 kernel).
+p29 kernel patch for Project Skeuse (iOS 6.1.4 on iPhone SE n69 / S8003, iOS 10.2.1 kernel).
 
 Layers on top of a kernel built with `tools/patch_kernelcache_p28.py --enable iosurf_accel`
 (e.g. `work/se_boot/raw/p30_r20_all.raw`).

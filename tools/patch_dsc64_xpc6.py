@@ -7,7 +7,7 @@
 iOS 10.2.1 (14D27) libxpc patches for running iOS 10 daemons beside iOS 6, then refresh the affected
 page hashes in the cache's CodeDirectories:
 - _xpc_domain_routine aborts ("bootstrap port must lead to PID 1") unless every launchd-v2 reply carries
-  pid 1 / euid 0; under SkeuSE skeuse_xpc6launch sends them. NOP both checks.
+  pid 1 / euid 0; under Skeuse skeuse_xpc6launch sends them. NOP both checks.
 - the message unpacker drops wire version != 5; iOS 6 libxpc sends version 3 (same object encoding).
   --check  report state (default)   --apply  patch in place   --dd  print "offset hex" for each change
 """

@@ -17,7 +17,7 @@
  */
 
 /* h264h2_videoencoder.c — Pure 32-bit armv7s VideoToolbox H.264 encoder plugin
- * for Project SkeuSE (iOS 6.1.4 on iPhone SE / A9). */
+ * for Project Skeuse (iOS 6.1.4 on iPhone SE / A9). */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -339,7 +339,7 @@ static void h264sw_finalize(void *obj) {
 
 static CFStringRef h264sw_copy_debug_desc(void *obj) {
     (void)obj;
-    return p_CFStringCreateWithCString(*p_kCFAllocatorDefault, "SkeuSE H264SW VideoEncoder", 0x08000100);
+    return p_CFStringCreateWithCString(*p_kCFAllocatorDefault, "Skeuse H264SW VideoEncoder", 0x08000100);
 }
 
 static OSStatus h264sw_copy_property(void *obj, CFStringRef key, CFAllocatorRef alloc, void *valueOut) {

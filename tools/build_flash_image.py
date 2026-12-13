@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Build the SkeuSE flashable image: work/flash/root.tar + work/flash/data.tar (+ manifest.txt).
+"""Build the Skeuse flashable image: work/flash/root.tar + work/flash/data.tar (+ manifest.txt).
 
 tools/flash_skeuse.sh writes them to a phone with the clean iOS 6-only layout
 (disk0s2 = root, disk0s1 = /private/var); the tars are extracted as root on the phone with
@@ -23,12 +23,12 @@ tools/flash_skeuse.sh writes them to a phone with the clean iOS 6-only layout
 
   root.tar  default: work/se_staging_rootfs with owners/modes from the stock iOS 6.1.4 rootfs
             (work/extracted/ios6_rootfs_decrypted.dmg, attached with -owners on); files that
-            are new in SkeuSE take the owner of their nearest stock ancestor directory.
+            are new in Skeuse take the owner of their nearest stock ancestor directory.
             Adjustments: fstab for the clean layout, ubd parked, LaunchDaemons root:wheel 0644,
             private/var left empty (its contents go to data.tar).
             --root-tar work/flash/phone_root.tar: use the copy pulled from a working phone by
             tools/replace_ios15.sh instead (already has the right owners and fstab).
-  data.tar  work/se_staging_rootfs/private/var (a stock /var plus SkeuSE prefs), owners from stock.
+  data.tar  work/se_staging_rootfs/private/var (a stock /var plus Skeuse prefs), owners from stock.
 
   jailbreak work/jb/out/{root,data}.tar (tools/build_jb_bootstrap.py: Cydia, Substrate, OpenSSH, ...) is
             appended to root.tar / data.tar unless --no-jb. Same rule as deploy_round8.sh: a jailbreak

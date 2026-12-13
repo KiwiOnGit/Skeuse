@@ -29,7 +29,7 @@ ROOT_DEV="${2:-/dev/disk0s2}"
 DATA_DEV="${3:-/dev/disk0s3}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
-echo "=== Preparing Project SkeuSE iOS 6.1.4 rootfs at: $ROOTFS ==="
+echo "=== Preparing Project Skeuse iOS 6.1.4 rootfs at: $ROOTFS ==="
 
 # 1. Patch dyld_shared_cache_armv7s (16KB mappings, GCD QoS, IOKit OOL, SecTask,
 #    libsystem_sandbox, 10 shifted IOSurface selectors, IOMFB VSync type=5)

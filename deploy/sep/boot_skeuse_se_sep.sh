@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Project SkeuSE — Tethered Boot Wrapper with Live iOS 10.2.1 SEP (PongoOS + Blackbird)
+# Project Skeuse — Tethered Boot Wrapper with Live iOS 10.2.1 SEP (PongoOS + Blackbird)
 # Target: iPhone SE (1st gen, iPhone8,4, N69AP, Apple A9 S8003, CPID: 0x8003)
 
 set -euo pipefail
@@ -38,7 +38,7 @@ for arg in "$@"; do
         *restore*|*idevicerestore*|*turdus_merula*|*futurerestore*|*erase*|*wipe*|*flash*|*downgrade*|*repartition*|-r|-w|--restore|--erase|--wipe|--flash|--downgrade)
             echo "SAFETY BLOCK: Refusing potentially destructive argument: '$arg'" >&2
             echo "This script performs tethered RAM-only PongoOS/Blackbird boot (zero NAND writes)." >&2
-            echo "NEVER run turdus_merula restore / idevicerestore on SkeuSE NAND!" >&2
+            echo "NEVER run turdus_merula restore / idevicerestore on Skeuse NAND!" >&2
             exit 99
             ;;
     esac
@@ -50,7 +50,7 @@ if [ -d "$SCRIPT_DIR/../../work/se_boot" ] || [ -d "$SCRIPT_DIR/../../ipsw" ]; t
 elif [ -d "$SCRIPT_DIR/../work/se_boot" ] || [ -d "$SCRIPT_DIR/../ipsw" ]; then
     ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 else
-    echo "ERROR: Cannot locate Project SkeuSE repo root from $SCRIPT_DIR" >&2
+    echo "ERROR: Cannot locate Project Skeuse repo root from $SCRIPT_DIR" >&2
     exit 1
 fi
 
@@ -121,7 +121,7 @@ KC_RAW="$BOOT/raw/${VARIANT}.raw"
 # ---------------------------------------------------------------------------
 # 2. Pre-flight checks on all binaries and boot artifacts
 # ---------------------------------------------------------------------------
-echo "=== Project SkeuSE Tethered Boot + Live iOS 10.2.1 SEP (N69AP / S8003) ==="
+echo "=== Project Skeuse Tethered Boot + Live iOS 10.2.1 SEP (N69AP / S8003) ==="
 
 reject_if_restore_binary() {
     local label="$1"
@@ -137,7 +137,7 @@ reject_if_restore_binary() {
         case "$candidate" in
             *idevicerestore*|*turdus_merula*|*futurerestore*|*restore*)
                 echo "SAFETY BLOCK: $label points to restore engine '$path' (resolved: '$real_path')!" >&2
-                echo "NEVER invoke idevicerestore / turdus_merula restore on SkeuSE NAND!" >&2
+                echo "NEVER invoke idevicerestore / turdus_merula restore on Skeuse NAND!" >&2
                 exit 99
                 ;;
         esac
@@ -160,7 +160,7 @@ fi
 
 if [ ! -x "$PONGOTERM" ]; then
     echo "ERROR: Missing PongoOS USB loader (pongoterm) at: $PONGOTERM" >&2
-    echo "Stage pongoterm (or set PONGOTERM=/path/to/pongoterm) for PongoOS -> SkeuSE XNU handoff." >&2
+    echo "Stage pongoterm (or set PONGOTERM=/path/to/pongoterm) for PongoOS -> Skeuse XNU handoff." >&2
     exit 1
 fi
 
@@ -276,10 +276,10 @@ else
     ( [ -z "$TM_DIR" ] || cd "$TM_DIR"; "${STAGE1_CMD[@]}" )
 fi
 
-# 5. Stage 2: PongoOS USB -> SkeuSE DeviceTree + --live-sep kernelcache -> bootx
+# 5. Stage 2: PongoOS USB -> Skeuse DeviceTree + --live-sep kernelcache -> bootx
 # UNVERIFIED ON DEVICE: Exact pongoterm/PongoOS USB upload syntax (`devicetree`,
 echo ""
-echo "[2/2] Handing off SkeuSE DeviceTree + $(basename "$KC") over PongoOS USB..."
+echo "[2/2] Handing off Skeuse DeviceTree + $(basename "$KC") over PongoOS USB..."
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "[DRY-RUN] Stage 2 PongoOS handoff via $PONGOTERM:"
     echo "  /send $DEVICETREE"

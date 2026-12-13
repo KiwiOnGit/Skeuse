@@ -17,7 +17,7 @@
  */
 
 /*
- * libSkeuSEAdidShim.dylib — arm64 container + launchd CheckIn shim for iOS 10.2.1 adid on SkeuSE.
+ * libSkeuSEAdidShim.dylib — arm64 container + launchd CheckIn shim for iOS 10.2.1 adid on Skeuse.
  * - Maps container_system_path_for_identifier -> /private/var/mobile/Library/Caches/<id>
  * - Bridges launch_msg(CheckIn) -> iOS 6 bootstrap_check_in("com.apple.adid")
  */

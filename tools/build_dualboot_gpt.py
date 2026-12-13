@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Build updated Primary and Backup GPT images for SkeuSE dual-boot on iPhone SE (16GB, 4K sectors)."""
+"""Build updated Primary and Backup GPT images for Skeuse dual-boot on iPhone SE (16GB, 4K sectors)."""
 import os
 import struct
 import uuid

@@ -562,7 +562,7 @@ static void handle_client(int cfd) {
                     w = req.width; h = req.height; sc = req.scale_x100;
                 }
                 t->width = w; t->height = h; t->scale_x100 = sc;
-                snprintf(t->title, sizeof(t->title), "SkeuSE WebKit (%s)",
+                snprintf(t->title, sizeof(t->title), "Skeuse WebKit (%s)",
                          g_mode == MODE_WEBKIT10 ? "WebKit10" : "Phase1 Smoke");
                 if (tab_alloc_surface(t, w, h) == 0 && render_tab(t) == 0) {
                     rsp.tab_id = t->tab_id;

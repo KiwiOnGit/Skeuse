@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* libSkeuSEMobileActivation10Shim.dylib — arm64 shim for iOS 10.2.1 mobileactivationd on SkeuSE.
+/* libSkeuSEMobileActivation10Shim.dylib — arm64 shim for iOS 10.2.1 mobileactivationd on Skeuse.
  * Runs under skeuse_xpc6launch; CoreTelephony and MobileGestalt answers come from CommCenter10.
  * - container_system_* -> /private/var/mobile/Library/Caches/com.apple.mobileactivationd
  * - keychain: AlwaysThisDeviceOnlyPrivate -> AlwaysThisDeviceOnly; ProductVersion/BuildVersion 10.2.1/14D27 (override via skeuse_mad_osver)
@@ -650,7 +650,7 @@ static void install_send_gate(void) {
 /* The FairPlay-obfuscated PSC blob in mobileactivationd 10.2.1 allow-lists the calling process by
  * __progname ("mobactivationd", "mobileactivationd", "findmydeviced", ...) and otherwise returns
  * -42902 ("Failed to create handshake request message").  The staged daemon is named
- * skeuse_mobileactivationd10 on SkeuSE, so present the genuine name. (Found with tools/emu_psc.py.) */
+ * skeuse_mobileactivationd10 on Skeuse, so present the genuine name. (Found with tools/emu_psc.py.) */
 extern const char *__progname;
 
 __attribute__((constructor))

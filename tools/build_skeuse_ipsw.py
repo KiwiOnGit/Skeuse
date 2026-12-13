@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Build a SkeuSE IPSW that turdus_merula restores in one command (iOS 10.2.1 sepOS + iOS 6 root + SkeuSE kernel).
+"""Build a Skeuse IPSW that turdus_merula restores in one command (iOS 10.2.1 sepOS + iOS 6 root + Skeuse kernel).
 
   tools/build_skeuse_ipsw.py [--stock-ipsw ~/Downloads/iPhoneSE_10.2.1_14D27_Restore.ipsw]
                              [--kernel-im4p work/ipsw_build/kernelcache.skeuse.n69] [--out work/ipsw/SkeuSE_iPhoneSE_iOS6_14D27.ipsw]

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* gpu_games_camera_align.h — Pure-C alignment and GL row-bytes helpers for SkeuSE GPU / 3D games.
+/* gpu_games_camera_align.h — Pure-C alignment and GL row-bytes helpers for Skeuse GPU / 3D games.
  * Covers: */
 #ifndef SKEUSE_GPU_GAMES_CAMERA_ALIGN_H
 #define SKEUSE_GPU_GAMES_CAMERA_ALIGN_H

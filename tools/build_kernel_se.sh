@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Single-command reproducible kernel builder for Project SkeuSE (iPhone SE n69ap/n69uap).
+# Single-command reproducible kernel builder for Project Skeuse (iPhone SE n69ap/n69uap).
 # Usage:
 set -euo pipefail
 

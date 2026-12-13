@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # siri2_build.sh — Host ASan/UBSan tests + zero-SDK cross-compile + DSC64/DSC32 verify
-# Project SkeuSE — Round 21 Delegation 2, Area A (siri2)
+# Project Skeuse — Round 21 Delegation 2, Area A (siri2)
 set -euo pipefail
 
 cd "$(dirname "$0")"

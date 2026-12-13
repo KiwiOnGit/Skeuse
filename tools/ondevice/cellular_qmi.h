@@ -17,7 +17,7 @@
  */
 
 /* cellular_qmi.h — QMI QMUX wire codec, 5-service parsers (CTL, DMS, NAS, WDS, UIM),
- * and Stage 2 modem state machine for Project SkeuSE (MDM9625M / Mav10). */
+ * and Stage 2 modem state machine for Project Skeuse (MDM9625M / Mav10). */
 
 #ifndef SKEUSE_CELLULAR_QMI_H
 #define SKEUSE_CELLULAR_QMI_H

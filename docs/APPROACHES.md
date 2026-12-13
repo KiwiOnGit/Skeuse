@@ -1,4 +1,4 @@
-# SkeuSE — Approaches per feature
+# Skeuse — Approaches per feature
 
 Every route we know of for each goal, so a blocked route doesn't stall the feature. Goal: iOS 6.1.4 on the iPhone SE (n69), modernised the way OS X "Sorbet Leopard" modernised Leopard. Original look and apps; services restored; security hardened.
 
@@ -41,7 +41,7 @@ Living document. When a route is chosen, tried, blocked or replaced, update its 
 
 | | Approach | How | Pros | Cons / risks | Status |
 |---|---|---|---|---|---|
-| ★ A | **Blackbird / Turdus Merula** | checkm8 → PongoOS + Blackbird (sep_racer, one-time captured shcblock + pteblock) → boot iOS 10.2.1 `sep-firmware.n69.RELEASE.im4p` (already in our 10.2.1 IPSW; no KBAG, SEPROM decrypts with the fused GID key) → our DeviceTree + kernel. iBSS/iBEC patches alone can't do it (SEPROM checks signature/anti-rollback itself) | Matching SEP unblocks activation Path 2, a real keychain, FairPlay, genuine anisette | Brick risk near-zero (RAM-only exploits; DFU restore recovers). No iOS 15 keybags left to lose (disk is already HFS+). **Never run turdus merula's restore engine on SkeuSE's disk (wipes it)**; block capture needs the user's hands | plan (r19 A) |
+| ★ A | **Blackbird / Turdus Merula** | checkm8 → PongoOS + Blackbird (sep_racer, one-time captured shcblock + pteblock) → boot iOS 10.2.1 `sep-firmware.n69.RELEASE.im4p` (already in our 10.2.1 IPSW; no KBAG, SEPROM decrypts with the fused GID key) → our DeviceTree + kernel. iBSS/iBEC patches alone can't do it (SEPROM checks signature/anti-rollback itself) | Matching SEP unblocks activation Path 2, a real keychain, FairPlay, genuine anisette | Brick risk near-zero (RAM-only exploits; DFU restore recovers). No iOS 15 keybags left to lose (disk is already HFS+). **Never run turdus merula's restore engine on Skeuse's disk (wipes it)**; block capture needs the user's hands | plan (r19 A) |
 | B | **AKS bridge** | Translate iOS 10.2.1 AppleKeyStore calls to what the iOS 15 sepOS understands | No SEP swap | Possibly impossible (crypto ABI, not just a message format) | research |
 | C | **Software stand-ins (current)** | Opt-in `aes_0x835` fixed key and `aks_wrap` shim so the keychain works without the SEP | Works today | **Security-weakening:** anyone with disk access can decrypt keychain items. Opt-in only | built (opt-in) |
 | D | **Avoid the SEP** | Pick feature routes that don't need it (e.g. activation Path 1) | Unblocks things now | Doesn't fix the keychain | in use |
@@ -54,7 +54,7 @@ The user approved reporting a supported iOS (10.2.1) together with the SE's real
 
 | | Approach | How | Pros | Cons / risks | Depends on | Status |
 |---|---|---|---|---|---|---|
-| ★ 1 | **Restore stock iOS 15, export the record** | Activate on stock iOS 15; with palera1n, export this SE's own activation_record + software RSA device key + IC-Info.sisv; **verify the key matches the cert modulus before wiping**; reflash SkeuSE; 3 non-weakening lockdownd fixes | 100% genuine; the key is software RSA, not SEP-bound (r18b_2) | One restore/reflash cycle (user's hands); the record may need refreshing someday | User decision | planned, awaiting user |
+| ★ 1 | **Restore stock iOS 15, export the record** | Activate on stock iOS 15; with palera1n, export this SE's own activation_record + software RSA device key + IC-Info.sisv; **verify the key matches the cert modulus before wiping**; reflash Skeuse; 3 non-weakening lockdownd fixes | 100% genuine; the key is software RSA, not SEP-bound (r18b_2) | One restore/reflash cycle (user's hands); the record may need refreshing someday | User decision | planned, awaiting user |
 | 2 | **Run iOS 10.2.1 mobileactivationd natively** | Unmodified 10.2.1 activation client + fairplayd.H2 + modem on our arm64 userland; hand the result to iOS 6 lockdownd | Fully in-OS, repeatable | Needs a matching SEP (§2) and the modem (§13) | §2 A, §13 | blocked |
 | 3 | **FairPlay-only request without SEP** | Genuine baseband + fairplayd.H2, no Tunnel1/UIK | No SEP needed | Apple very likely rejects it in 2026 | Modem | unlikely; test only after the user reviews the request |
 | ⛔ 4 | Hacktivation / forged records | — | — | Breaks the "never forge" rule; the existing hacktivation patch is to be removed | — | rejected |
