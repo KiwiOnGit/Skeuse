@@ -27,6 +27,11 @@ PATCHES = [
     (0xfffffff0074e6e4c, 0x1a888122, 0xd503201f, "csel w2, w9, w8, hi -> nop"),
     (0xfffffff0074e6e58, 0x97ee6c4a, 0xb9000022, "bl _ovbcopy -> str w2, [x1] (_debug_enabled = 1)"),
     (0xfffffff006740934, 0x71000b7f, 0x14000010, "LwVM::_mapForIO cmp w27,#2 -> b +0x40 (allow rw on disk0s1s1)"),
+    # Always enable amfi_get_out_of_my_way and cs_enforcement_disable in AMFI init even if xargs/boot-args are dropped
+    (0xfffffff006488b7c, 0x34000c20, 0xd503201f, "AMFI init: cbz w0 (PE_i_can_has_debugger) -> nop"),
+    (0xfffffff006488c4c, 0x36380128, 0xd503201f, "AMFI init: tbz w8,#7 (amfi_get_out_of_my_way) -> nop"),
+    (0xfffffff006488c84, 0x34000160, 0xd503201f, "AMFI init: cbz w0 (cs_enforcement_disable present) -> nop"),
+    (0xfffffff006488c8c, 0x34000128, 0xd503201f, "AMFI init: cbz w8 (cs_enforcement_disable value) -> nop"),
 ]
 
 
