@@ -40,6 +40,7 @@ OS_DMG = "058-67114-028.dmg"
 EFI_SECTORS, HFS_SECTORS, TOTAL_SECTORS = 409600, 6689520, 7361344
 EFI_START = 40
 HFS_START = EFI_START + EFI_SECTORS
+FLASH = f"{REPO}/work/flash"
 FSTAB = b"/dev/disk0s1s1 / hfs rw 0 1\n/dev/disk0s1s2 /private/var hfs rw,nosuid,nodev 0 2\n"
 GUID_EFI = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 GUID_HFS = "48465300-0000-11AA-AA11-00306543ECAC"
@@ -261,7 +262,7 @@ PARTS = [("Protective Master Boot Record (MBR : 0)", 0, 1, "gpt"), ("GPT Header 
 def build_os_dmg_py(workdir, out_dmg, flash=None):
     """Same image without hdiutil/newfs_hfs/asr/root: the HFSX volume is written directly, then compressed to UDZO."""
     import dmgio, hfswriter, linux_image
-    flash = flash or f"{REPO}/work/flash"
+    flash = flash or FLASH
     raw = os.path.join(workdir, "os.raw.dmg")
     with open(raw, "wb") as f:
         f.truncate(TOTAL_SECTORS * 512)
@@ -280,7 +281,7 @@ def build_os_dmg(workdir, out_dmg):
     if sys.platform != "darwin" or os.environ.get("SKEUSE_PURE"):
         return build_os_dmg_py(workdir, out_dmg)
     raw = os.path.join(workdir, "os.raw.dmg")
-    meta, _ = tar_meta([(f"{REPO}/work/flash/root.tar", ""), (f"{REPO}/work/flash/data.tar", "private/var")])
+    meta, _ = tar_meta([(f"{FLASH}/root.tar", ""), (f"{FLASH}/data.tar", "private/var")])
     meta["private/etc/fstab"] = meta["private/etc/fstab"]
     with open(raw, "wb") as f:
         f.truncate(TOTAL_SECTORS * 512)
@@ -297,9 +298,9 @@ def build_os_dmg(workdir, out_dmg):
     run("diskutil", "mount", "-mountPoint", mp, dev)
     try:
         env = dict(os.environ, COPYFILE_DISABLE="1")
-        run("tar", "-xpf", f"{REPO}/work/flash/root.tar", "-C", mp, env=env)
+        run("tar", "-xpf", f"{FLASH}/root.tar", "-C", mp, env=env)
         os.makedirs(f"{mp}/private/var", exist_ok=True)
-        run("tar", "-xpf", f"{REPO}/work/flash/data.tar", "-C", f"{mp}/private/var", env=env)
+        run("tar", "-xpf", f"{FLASH}/data.tar", "-C", f"{mp}/private/var", env=env)
         with open(f"{mp}/private/etc/fstab", "wb") as fh:
             fh.write(FSTAB)
         for junk in (".fseventsd", ".Spotlight-V100", ".Trashes", ".DS_Store"):
@@ -326,13 +327,18 @@ def sha1(path):
 
 
 def main():
+    global FLASH
     ap = argparse.ArgumentParser()
     ap.add_argument("--stock-ipsw", default=os.path.expanduser("~/Downloads/iPhoneSE_10.2.1_14D27_Restore.ipsw"))
     ap.add_argument("--kernel-im4p", default=f"{REPO}/work/ipsw_build/kernelcache.skeuse.n69")
+    ap.add_argument("--kernel-n69u-im4p", help="same kernel for the other iPhone SE board (n69uap)")
     ap.add_argument("--out", default=f"{REPO}/work/ipsw/SkeuSE_iPhoneSE_iOS6_14D27.ipsw")
     ap.add_argument("--os-dmg", help="reuse an already built OS dmg")
+    ap.add_argument("--flash", default=FLASH, help="dir with root.tar/data.tar (tools/build_flash_image.py --out), e.g. work/ios7/flash")
+    ap.add_argument("--workdir", default=f"{REPO}/work/ipsw_build", help="scratch dir for the OS dmg")
     a = ap.parse_args()
-    wd = f"{REPO}/work/ipsw_build"
+    FLASH = os.path.abspath(a.flash)
+    wd = os.path.abspath(a.workdir)
     os.makedirs(wd, exist_ok=True)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     dmg = a.os_dmg or f"{wd}/{OS_DMG}"
@@ -340,15 +346,18 @@ def main():
         if os.path.exists(dmg):
             os.remove(dmg)
         build_os_dmg(wd, dmg)
-    kern_name = "kernelcache.skeuse.n69"
+    kerns = {"n69ap": ("kernelcache.skeuse.n69", a.kernel_im4p)}
+    if a.kernel_n69u_im4p:
+        kerns["n69uap"] = ("kernelcache.skeuse.n69u", a.kernel_n69u_im4p)
     with zipfile.ZipFile(a.stock_ipsw) as z:
         man = plistlib.loads(z.read("BuildManifest.plist"))
         for bi in man["BuildIdentities"]:
-            if bi["Info"]["DeviceClass"] != "n69ap":
+            if bi["Info"]["DeviceClass"] not in kerns:
                 continue
+            kern_name, kern_file = kerns[bi["Info"]["DeviceClass"]]
             mf = bi["Manifest"]
             mf["OS"]["Digest"] = sha1(dmg)
-            mf["KernelCache"]["Digest"] = sha1(a.kernel_im4p)
+            mf["KernelCache"]["Digest"] = sha1(kern_file)
             mf["KernelCache"]["Info"]["Path"] = kern_name
         tmp = a.out + ".tmp"
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as o:
@@ -359,7 +368,8 @@ def main():
                 with z.open(zi) as src, o.open(zi.filename, "w", force_zip64=True) as dst:
                     shutil.copyfileobj(src, dst, 1 << 22)
             o.write(dmg, OS_DMG)
-            o.write(a.kernel_im4p, kern_name)
+            for kern_name, kern_file in kerns.values():
+                o.write(kern_file, kern_name)
     os.replace(tmp, a.out)
     print("wrote", a.out, os.path.getsize(a.out))
 
