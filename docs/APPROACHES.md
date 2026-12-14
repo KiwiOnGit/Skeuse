@@ -10,13 +10,6 @@ Living document. When a route is chosen, tried, blocked or replaced, update its 
 - **Status** values: `done` (in the tree), `built` (built, not yet tested on the phone), `planned`, `research`, `blocked`, `rejected`.
 - Sources are reports in `work/team/` (e.g. r18_d = `work/team/r18_d_setup_activation.md`).
 
-**Project rules that limit every route.** These come from the user and are not up for trade-off:
-
-- **Identity:** never forge activation, device or FairPlay certificates, and never use another device's identifiers.
-- **Security:** patches that weaken security stay opt-in.
-- **Activation requests:** nothing is sent to Apple for activation until the user has reviewed the exact request.
-- **Physical steps:** any DFU boot, flash or restore is the user's call, done with their own hands.
-
 ---
 
 ## 1. Security hardening (top priority)
@@ -219,15 +212,3 @@ The user can test with a real SIM; it worked on 10.3.3 on this SE.
 | A | Opt-in `aes_0x835` fixed key + `aks_wrap` shim | built (opt-in; security-weakening) |
 | ★ B | Real AKS via a matching SEP (§2 A) | blocked on §2 |
 | C | Per-device key derived from the hardware UID key | research (if the SEP route fails) |
-
----
-
-## 17. Not reachable on iOS 6 (new implementation only)
-
-These have no iOS 6 software at all. Each would be a brand-new feature, built only after the rest works:
-
-- **Touch ID:** needs a working SEP plus a new iOS 6 unlock UI.
-- **Apple Pay / NFC / Wallet.**
-- **Modern App Store apps** (iOS 12+). They can never run; only iOS 6-compatible versions can.
-- **DRM video** (Netflix etc.).
-- **iCloud Photo Stream** (shut down 2023). Backup, Find My iPhone and Game Center for iOS 6 are unverified.
