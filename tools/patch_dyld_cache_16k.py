@@ -178,8 +178,6 @@ with open(p, "r+b") as f:
         (0x4fe610e, 25, 22, "IOSurfaceClientIsTiled"),
         (0x4fe6084, 24, 21, "IOSurfaceClientSetTiled"),
         (0x4fe5f78, 7,  5,  "IOSurfaceClientSetYCbCrMatrix"),
-        (0x4fe62a8, 8,  6,  "IOSurfaceClientWrapClientImage"),
-        (0x4fe6392, 9,  7,  "IOSurfaceClientWrapClientMemory"),
         (0x4fe6008, 10, 8,  "IOSurfaceClientGetYCbCrMatrix"),
         (0x4fe4fec, 4,  2,  "IOSurfaceClientLockPlane"),
         (0x4fe508c, 5,  3,  "IOSurfaceClientUnlockPlane"),
