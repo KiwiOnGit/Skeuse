@@ -497,8 +497,9 @@ static int np_setup(const char *const *procs, const char *off_path) {
     np_trace("np_setup-proc-match ", NP_NAME);
     int (*open_)(const char *, int, ...) = (int (*)(const char *, int, ...))dlsym(RTLD_DEFAULT, "open");
     if (!open_) return 0;
-    int off = open_(off_path, 0);   /* open/close: no new import */
-    if (off >= 0) { close(off); return 0; }
+    extern int skeuse_enh_disabled(const char *key, const char *tmp_off);
+    const char *enh_key = !strncmp(NP_NAME, "skeuse_", 7) ? NP_NAME + 7 : NP_NAME;
+    if (skeuse_enh_disabled(enh_key, off_path)) return 0;
 
     static const struct { void **p; const char *n; } sym[] = {
         { (void **)&R.getClass, "objc_getClass" }, { (void **)&R.sel, "sel_registerName" },

@@ -157,7 +157,8 @@ __attribute__((constructor))
 static void skeuse_tweaks_init(void) {
     const char *prog = getprogname();
     if (!prog || !strcmp(prog, "launchd") || !strcmp(prog, "launchctl") || !strcmp(prog, "sshd")) return;
-    if (access("/private/var/tmp/skeuse_no_tweaks", F_OK) == 0 || access(TDIR "/../skeuse_no_tweaks", F_OK) == 0 || access("/tmp/.MSSafeMode", F_OK) == 0) return;
+    extern int skeuse_enh_disabled(const char *key, const char *tmp_off);
+    if (skeuse_enh_disabled("tweaks", "/private/var/tmp/skeuse_no_tweaks") || access(TDIR "/../skeuse_no_tweaks", F_OK) == 0 || access("/tmp/.MSSafeMode", F_OK) == 0) return;
     DIR *d = opendir(TDIR);
     if (!d) return;   /* sandbox denial or no tweaks */
     static char *names[256]; int nn = 0; struct dirent *e;

@@ -51,7 +51,8 @@ __attribute__((constructor))
 static void skeuse_music_init(void) {
     const char *prog = getprogname();
     if (!prog || strcmp(prog, "Music~iphone") != 0) return;
-    if (access("/private/var/tmp/skeuse_no_music", F_OK) == 0) return;
+    extern int skeuse_enh_disabled(const char *key, const char *tmp_off);
+    if (skeuse_enh_disabled("music", "/private/var/tmp/skeuse_no_music")) return;
 
     void *(*get_cls)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
     void *(*reg_sel)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
