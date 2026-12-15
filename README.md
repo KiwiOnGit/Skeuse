@@ -116,7 +116,10 @@ Booting is tethered: a hard reset returns to the normal OS, and a DFU boot is ne
 
 ## Credits
 
-See [credits.md](credits.md) for full third-party attributions, including:
+- **[KiwiOnGit](https://github.com/KiwiOnGit)** — Maintainer
+- **[TJDownchurch](https://github.com/TJDownchurch)** — Contributor
+
+See [credits.md](credits.md) for full contributor and third-party attributions, including:
 
 - **CyberKit** (Matthew Benedict / `UInt2048` & `CyberKitGroup`) and upstream **WebKit**.
 - **[BearSSL](https://bearssl.org)** (Thomas Pornin), used in `skeuse_tlsd`.
