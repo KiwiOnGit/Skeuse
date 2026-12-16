@@ -212,10 +212,15 @@ static void ms_patch_msh(void) {
     snprintf(t, sizeof t, "MSHookFunction@%p (%s) redirected", (void *)m, (m & 1) ? "thumb" : "arm");
     np_trace("ms-patch ", t);
 }
+#ifdef SKEUSE_EXT_MSHOOK
+void skeuse_ms_patch_msh7(void);
+void skeuse_ms_patch_msh(void) { skeuse_ms_patch_msh7(); }
+#else
 void skeuse_ms_patch_msh(void) {   /* used by skeuse_tweaks.c; idempotent */
     static int done;
     if (!done) { done = 1; ms_patch_msh(); }
 }
+#endif
 __attribute__((constructor))
 static void skeuse_installd_tweaks(void) {
     const char *n = getprogname();
@@ -235,7 +240,7 @@ static void skeuse_installd_tweaks(void) {
         const char *er = h ? "ok" : dlerror();
         char t[330]; snprintf(t, sizeof t, "%s %s", libs[i] + 1, er ? er : "?");
         np_trace("installd-tweak ", t);
-        if (i == 0 && h) ms_patch_msh();
+        if (i == 0 && h) skeuse_ms_patch_msh();
     }
 }
 
