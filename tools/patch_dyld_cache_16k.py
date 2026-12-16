@@ -70,6 +70,33 @@ with open(p, "r+b") as f:
     else:
         raise RuntimeError(f"Unexpected bytes at 0x92ae6a0: {cur.hex()}")
 
+    # Translate requests in the other direction at _pthread_workqueue_addthreads_np.
+    # The iOS 10 kernel expects a QoS class bit at [13:8], relative priority zero
+    # encoded as 0xff, and overcommit at bit 31. The legacy bit 16 is not honored,
+    # so synchronous XPC replies can wait behind a full constrained worker pool.
+    # Map HIGH/DEFAULT/LOW/BG to initiated/default/utility/background and treat
+    # NON_INTERACTIVE (128) as utility. Keep the original syscall and errno path.
+    request_cave = bytes.fromhex(
+        "80b2032802d81023c34002e080280bd104231b0243f0ff03"
+        "11f0010f18bf43f00043002105f07ebe162405f085be"
+    )
+    request_hook = bytes.fromhex("faf775b900bf")  # b.w 0x392a86a0; nop
+    request_original = bytes.fromhex("80b211f0010f")
+    f.seek(0x92ae3b2)
+    request_site = f.read(len(request_hook))
+    f.seek(0x92a86a0)
+    request_body = f.read(len(request_cave))
+    if request_site == request_original and request_body == bytes(len(request_cave)):
+        f.seek(0x92a86a0)
+        f.write(request_cave)
+        f.seek(0x92ae3b2)
+        f.write(request_hook)
+        print("Applied pthread workqueue request QoS and overcommit translation.")
+    elif request_site == request_hook and request_body == request_cave:
+        print("pthread workqueue request QoS and overcommit translation already applied.")
+    else:
+        raise RuntimeError("Unexpected pthread workqueue request hook or cave bytes")
+
     # Patch _dispatch_worker_thread2 (libdispatch.dylib @ 0x3928a7c0) to clear
     # dgq_pending = 0 on all 8 _dispatch_root_queues[0..7] (preventing stuck-1 or
     # underflowed -1 dgq_pending when iOS 10.2.1 pthread.kext mismatches overcommit)
