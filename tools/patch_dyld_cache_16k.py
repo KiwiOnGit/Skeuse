@@ -484,4 +484,13 @@ with open(p, "r+b") as f:
     # iOS 10 CommCenter replies with version 5 (same object encoding). cmpne r3,#3 -> cmpne r3,r3.
     site(0x93a0230, "032b", "9b42", "libxpc unpack: accept iOS 10 wire version 5")
 
+    # FSEventStreamStart calls f2d_register_rpc (MIG 0x101d0) without a deadline.
+    # If fseventsd stops replying, UserEventAgent's FSEvents provider can hold
+    # the event refresh group forever, including delivery of VoIP socket events.
+    # Set SEND_TIMEOUT | RCV_TIMEOUT (0x113), also used as the 275 ms timeout,
+    # and keep the other arguments and the existing MIG failure path.
+    site(0x24d5954, "3023089100218de8030003a802910321",
+         "0023089140f213118de80b0003a83023",
+         "MobileCoreServices f2d_register_rpc: time out waiting for fseventsd")
+
 print(f"Patched {p} for iOS 10.2.1 ARM64 (16KB mappings + GCD, IOKit OOL, SecTask, sandbox_init, IOSurface, IOMFB VSync & CoreData trampoline patches).")
