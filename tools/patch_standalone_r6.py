@@ -53,7 +53,16 @@ _DISTRUST = [(45, 1019, "CNNIC EV Certificates Root"), (46, 857, "CNNIC ROOT"),
 PATCHES["usr/libexec/securityd"] = [
     (_ANCHOR_TABLE_FO + 12 * i, n.to_bytes(4, "little").hex(), "00000000", f"distrust root #{i} {d}")
     for i, n, d in _DISTRUST]
-PRESERVE = {"usr/libexec/securityd"}   # keeps application-identifier + com.apple.keystore.access-keychain-keys
+# iOS 6.1.4 launchd's mask getter sets LOG_DEBUG, then restores the mask
+# returned by runtime_setlogmask. The stock setter returns the new mask, so
+# reading it leaves debug logging enabled and each drain generates more logs.
+# Return the saved mask in r0. Use movw's zero extension to make room for the
+# load and move, and adjust the literal delta for the earlier PC-relative add.
+PATCHES["sbin/launchd"] = [
+    (0x16c78, "48f6e061c0f2000179440860704700bf", "48f6e46179440a6808601046704700bf",
+     "runtime_setlogmask: return the previous log mask"),
+]
+PRESERVE = {"usr/libexec/securityd", "sbin/launchd"}  # keep stock identifiers and entitlements
 
 for rel, sites in PATCHES.items():
     p = os.path.join(root, rel)
