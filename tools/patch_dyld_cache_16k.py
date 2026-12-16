@@ -97,13 +97,16 @@ with open(p, "r+b") as f:
     else:
         raise RuntimeError("Unexpected pthread workqueue request hook or cave bytes")
 
-    # Patch _dispatch_worker_thread2 (libdispatch.dylib @ 0x3928a7c0) to clear
-    # dgq_pending = 0 on all 8 _dispatch_root_queues[0..7] (preventing stuck-1 or
-    # underflowed -1 dgq_pending when iOS 10.2.1 pthread.kext mismatches overcommit)
-    # and drain any non-empty root queue via 50B Thumb-2 cave at 0x392a8660.
-    drain_cave = bytes.fromhex(
+    # Clear dgq_pending and drain the requested root queue first. An overcommit
+    # worker requested for an XPC reply must not block on another root's backlog.
+    # Then keep the existing fallback sweep of all eight root queues.
+    drain_previous = bytes.fromhex(
         "70b44bf67625c0f2b6157d440026002455f8260038b141690c60bff35b8f826a0ab1"
         "e1f75dff0136082ef1d370bce2f7a3b8"
+    )
+    drain_cave = bytes.fromhex(
+        "78b400202860bff35b8f2046e1f768ff4bf66825c0f2b6157d440026002455f82600"
+        "38b141690c60bff35b8f826a0ab1e1f756ff0136082ef1d378bce2f79cb8"
     )
     drain_hook = bytes.fromhex("1df04ebf")  # b.w 0x392a8660
     f.seek(0x928a7d4)
@@ -114,10 +117,16 @@ with open(p, "r+b") as f:
     cur2 = f.read(4)
     if cur2 in (bytes.fromhex("55e8000f"), drain_hook):
         f.seek(0x92a8660)
+        drain_body = f.read(len(drain_cave))
+        if drain_body not in (bytes(len(drain_cave)),
+                              drain_previous.ljust(len(drain_cave), b"\0"),
+                              drain_cave):
+            raise RuntimeError("Unexpected _dispatch_worker_thread2 cave bytes")
+        f.seek(0x92a8660)
         f.write(drain_cave)
         f.seek(0x928a7c0)
         f.write(drain_hook)
-        print("Applied _dispatch_worker_thread2 all-root-queue drain + dgq_pending=0 trampoline (0x3928a7c0 -> 0x392a8660).")
+        print("Applied _dispatch_worker_thread2 requested-root-first drain (0x3928a7c0 -> 0x392a8660).")
     else:
         raise RuntimeError(f"Unexpected bytes at 0x928a7c0: {cur2.hex()}")
 
