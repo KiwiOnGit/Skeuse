@@ -275,9 +275,9 @@ for lib in skeuse_services7.dylib skeuse_jb7.dylib skeuse_safari7.dylib skeuse_a
     [ -f "$O7/$lib" ] && install -m 0755 "$O7/$lib" "$ROOTFS/usr/lib/$lib"
 done
 
-echo "[4k] Strip container-required on system apps (iOS 10 sandbox hook..execve SIGKILL) + park corecaptured/librariand + no_stash"
+echo "[4k] Strip container-required on system apps (iOS 10 sandbox hook..execve SIGKILL) + park corecaptured/librariand/sandboxd + no_stash"
 touch "$ROOTFS/.cydia_no_stash"
-for park in com.apple.corecaptured.plist com.apple.librariand.plist; do
+for park in com.apple.corecaptured.plist com.apple.librariand.plist com.apple.sandboxd.plist; do
     P="$ROOTFS/System/Library/LaunchDaemons/$park"
     [ -f "$P" ] && mv "$P" "$ROOTFS/System/Library/SkeuSELaunchDaemons/"
 done
