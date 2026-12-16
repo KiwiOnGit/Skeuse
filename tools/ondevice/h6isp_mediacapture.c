@@ -729,6 +729,8 @@ typedef struct H6Stream {
     int32_t              min_fps;
     int32_t              max_fps;
     int                  ae_enabled;
+    int                  ae_locked;
+    unsigned             rear_target;
     int                  awb_enabled;
 
     CMBufferQueueRef     preview_queue;
@@ -1283,6 +1285,26 @@ static int start_sweep(H6Stream *st) {
     return err;
 }
 
+/* Sample the full-range luma plane. Leave headroom for text on dark
+ * screens, with separate entry and recovery thresholds for stability. */
+static unsigned rear_bias(const uint8_t *y, size_t stride, unsigned current) {
+    unsigned clipped = 0, bright = 0, samples = 0;
+    if (!y || stride < 4032) return current;
+    for (unsigned r = 12; r < 3024; r += 25) {
+        for (unsigned x = 12; x < 4032; x += 25) {
+            unsigned v = y[r * stride + x];
+            clipped += v >= 251;
+            bright += v >= 226;
+            samples++;
+        }
+    }
+    if (clipped * 500 >= samples && current > 64)
+        return current > 80 ? current - 16 : 64;
+    if (bright * 500 < samples && current < 158)
+        return current < 142 ? current + 16 : 158;
+    return current;
+}
+
 static void on_frame_done(void *refcon, kern_return_t result, void **args, uint32_t numArgs) {
     (void)args;
     (void)numArgs;
@@ -1338,6 +1360,21 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
     if (result == 0 && slot->pb && st->active_fmt_desc) {
         H6BufferSlot *preview = slot;
         if (st->out_w == 4032) {
+            if (st->rear_target && st->ae_enabled && !st->ae_locked &&
+                !st->still_pending && st->frame_count % 10 == 0 &&
+                slot->surf && !p_IOSurfaceLock(slot->surf, 1, NULL)) {
+                unsigned next = rear_bias(p_IOSurfaceGetBaseAddressOfPlane(slot->surf, 0),
+                    p_IOSurfaceGetBytesPerRowOfPlane(slot->surf, 0), st->rear_target);
+                p_IOSurfaceUnlock(slot->surf, 1, NULL);
+                if (next != st->rear_target) {
+                    uint32_t cmd[5] = {0, 0x0204, 0, next, 0};
+                    pthread_mutex_lock(&dev->isp_lock);
+                    int err = isp_send_cmd(dev->conn, cmd, sizeof(cmd), "HighlightBias");
+                    pthread_mutex_unlock(&dev->isp_lock);
+                    h6log("[h6isp] rear target %u -> %u err=%d\n", st->rear_target, next, err);
+                    st->rear_target = err ? 0 : next;
+                }
+            }
             preview = NULL;
             for (unsigned n = 0; n < H6_NUM_SLOTS; n++) {
                 H6BufferSlot *candidate = &st->slots[(st->frame_count + n) % H6_NUM_SLOTS];
@@ -1469,6 +1506,8 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
                           ? (st->color_range_full ? PIXFMT_420F : PIXFMT_420V)
                           : fmt->pixfmt;
 
+    st->rear_target = 0;
+    st->ae_locked = 0;
     st->preview_w = out_w;
     st->preview_h = out_h;
     bool photo = st->channel == 0 && out_w == 640 && out_h == 480;
@@ -1630,7 +1669,8 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
             c801 = {0, 0x0801, 0, st->channel, preset.sc_crop_x, preset.sc_crop_y, preset.sc_crop_w, preset.sc_crop_h};
         if (isp_send_cmd(dev->conn, &c801, sizeof(c801), "SetScalerCrop") != 0) goto fail_sensor_off;
 
-        uint32_t cr_flag = (out_pf == PIXFMT_420F) ? 1u : 0u;
+        /* Mode 7: zero gives full-range NV12 for our BGRA conversion. */
+        uint32_t cr_flag = photo ? 0u : (out_pf == PIXFMT_420F) ? 1u : 0u;
         struct __attribute__((packed)) {
             uint32_t r; uint16_t op, pad; uint32_t ch, w, h, colorRange, outFmt, s0, s1, r2, arg7;
         } cb01 = {0, 0x0b01, 0, st->channel, out_w, out_h, cr_flag, 0, stride_y, stride_uv, 0, 0};
@@ -1709,6 +1749,12 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
                 c200 = {0, 0x0200, 0, st->channel};
             isp_send_cmd(dev->conn, &c200, sizeof(c200), "EnableAE");
+            if (st->channel == 0 && out_w == 4032 && out_h == 3024) {
+                /* Rear full-resolution path. Neutral is 256, target ~-0.7 EV. */
+                uint32_t bias[5] = {0, 0x0204, 0, 158, 0};
+                if (!isp_send_cmd(dev->conn, bias, sizeof(bias), "RearExposureBias"))
+                    st->rear_target = bias[3];
+            }
         }
         if (st->awb_enabled) {
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
@@ -2089,11 +2135,13 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
     }
 
     if (key_eq(key, p_kFigCaptureStreamProperty_LockAENow)) {
+        st->ae_locked = 1;
         stream_send_3a_cmd(st, 0x0201, "LockAE");
         h6log("[h6isp] Stream[%u] SetProperty(%s)\n", st->channel, kname);
         return 0;
     }
     if (key_eq(key, p_kFigCaptureStreamProperty_UnlockAENow)) {
+        st->ae_locked = 0;
         stream_send_3a_cmd(st, 0x0200, "UnlockAE");
         h6log("[h6isp] Stream[%u] SetProperty(%s)\n", st->channel, kname);
         return 0;
