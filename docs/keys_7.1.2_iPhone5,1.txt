@@ -1,0 +1,6 @@
+# iOS 7.1.2 (11D257) - iPhone 5 GSM (iPhone5,1 / N41AP)
+# Source: The iPhone Wiki (Sochi 11D257 iPhone5,1)
+# IPSW: iPhone5,1_7.1.2_11D257_Restore.ipsw
+# RootFS DMG: 058-4435-009.dmg
+
+RootFSKey = 8c30eed8dd8eadf2176503e7572dfb2e224cde1a23a592fc2494809c31a06c8b2e072738

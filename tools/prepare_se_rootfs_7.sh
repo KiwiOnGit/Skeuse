@@ -143,22 +143,84 @@ d.setdefault("EnvironmentVariables", {})["CI_NO_ACCEL"] = "1"
 plistlib.dump(d, open(f, "wb"), fmt=plistlib.FMT_XML)
 EOPY
 
-echo "[4e] every launch daemon: akoff + per-daemon shims (netd7, camfix, services7, jb7, appsync7)"
+echo "[4e] every launch daemon: akoff + per-daemon shims (netd7, camfix, services7, jb7, appsync7, ca_flush7, cvmfix)"
 $PY - "$ROOTFS/System/Library/LaunchDaemons" <<'EOPY'
 import glob, os, plistlib, sys
 for f in glob.glob(sys.argv[1] + "/*.plist"):
     bn = os.path.basename(f)
-    if bn.startswith(("com.skeuse.sepdiag", "com.skeuse.mon", "com.skeuse.rsh", "com.skeuse.webd2")): continue
+    if bn.startswith(("com.skeuse.sepdiag", "com.skeuse.mon", "com.skeuse.rsh", "com.skeuse.webd2", "com.skeuse.mtlcd")): continue
     d = plistlib.load(open(f, "rb"))
     ins = "/usr/lib/skeuse_akoff.dylib"
     if bn == "com.apple.mediaserverd.plist": ins += ":/usr/lib/skeuse_camfix.dylib:/usr/lib/skeuse_jb7.dylib"
     elif bn == "com.apple.networkd.plist": ins += ":/usr/lib/skeuse_netd7.dylib"
     elif bn == "com.apple.mobile.installd.plist": ins += ":/usr/lib/skeuse_jb7.dylib:/usr/lib/skeuse_appsync7.dylib"
     elif bn == "com.apple.sharingd.plist": ins += ":/usr/lib/skeuse_jb7.dylib"
+    elif bn == "com.apple.backboardd.plist": ins += ":/usr/lib/skeuse_ca_flush7.dylib"
+    elif bn == "com.apple.cvmsCompAgent_armv7.plist": ins += ":/usr/lib/skeuse_cvmfix.dylib"
     elif bn in ("com.apple.geod.plist", "com.apple.SpringBoard.plist"): ins += ":/usr/lib/skeuse_services7.dylib:/usr/lib/skeuse_jb7.dylib"
-    d.setdefault("EnvironmentVariables", {}).update({"DYLD_INSERT_LIBRARIES": ins, "CA_NO_ACCEL": "1", "CI_NO_ACCEL": "1"})
+    env = d.setdefault("EnvironmentVariables", {})
+    env["DYLD_INSERT_LIBRARIES"] = ins
+    if bn == "com.apple.backboardd.plist":
+        env.update({"CA_NO_ACCEL": "0", "CA_ENABLE_OGL": "1", "CA_ENABLE_TILING": "0", "CA_DISABLE_DETACHED": "1"})
+        env.pop("CI_NO_ACCEL", None)
+    elif bn == "com.apple.SpringBoard.plist":
+        env.pop("CA_NO_ACCEL", None); env.pop("CI_NO_ACCEL", None)
+    else:
+        env.update({"CA_NO_ACCEL": "1", "CI_NO_ACCEL": "1"})
     plistlib.dump(d, open(f, "wb"), fmt=plistlib.FMT_XML)
 EOPY
+
+echo "[4e2] GPU acceleration stack (OpenGLES-on-Metal + arm64 compiler bridge + dyld_shared_cache_arm64)"
+HW="$REPO/deploy/se_hardware"; I10="$REPO/work/mnt_ios10"; OD="$REPO/tools/ondevice/out"
+if [ -f "$HW/System/Library/Frameworks/OpenGLES.framework/OpenGLES" ] && [ -d "$I10/System/Library/PrivateFrameworks/AGXCompilerCore.framework" ]; then
+    install -d "$ROOTFS/private/var/skeuse64" \
+        "$ROOTFS/System/Library/Frameworks/OpenGLES.framework" \
+        "$ROOTFS/System/Library/Frameworks/OpenGLE1.framework/GLEngin1.bundle" \
+        "$ROOTFS/System/Library/Frameworks/Metal.framework" \
+        "$ROOTFS/System/Library/Extensions/AppleMetalGLRenderer.bundle" \
+        "$ROOTFS/System/Library/Extensions/AGXMetalA9.bundle" \
+        "$ROOTFS/System/Library/PrivateFrameworks/IOAccelerat10.framework" \
+        "$ROOTFS/System/Library/PrivateFrameworks/GPUCompiler.framework"
+    lipo "$I10/usr/lib/dyld" -thin arm64 -output "$ROOTFS/usr/lib/dyld64" && chmod 0755 "$ROOTFS/usr/lib/dyld64"
+    [ -f "$OD/skeuse_mtlcd" ] && install -m 0755 "$OD/skeuse_mtlcd" "$ROOTFS/usr/libexec/skeuse_mtlcd"
+    cp -R "$I10/System/Library/PrivateFrameworks/AGXCompilerCore.framework" "$ROOTFS/System/Library/PrivateFrameworks/"
+    install -m 0755 "$HW/usr/lib/libSkeuSECompat.dylib" "$ROOTFS/usr/lib/libSkeuSECompat.dylib"
+    install -m 0755 "$HW/System/Library/Frameworks/Metal.framework/Metal" "$ROOTFS/System/Library/Frameworks/Metal.framework/Metal"
+    install -m 0755 "$HW/System/Library/Extensions/AGXMetalA9.bundle/AGXMetalA9" "$ROOTFS/System/Library/Extensions/AGXMetalA9.bundle/AGXMetalA9"
+    install -m 0755 "$HW/System/Library/PrivateFrameworks/IOAccelerat10.framework/IOAccelerat10" "$ROOTFS/System/Library/PrivateFrameworks/IOAccelerat10.framework/IOAccelerat10"
+    install -m 0755 "$HW/System/Library/PrivateFrameworks/GPUCompiler.framework/libmetal_timestamp.dylib" "$ROOTFS/System/Library/PrivateFrameworks/GPUCompiler.framework/libmetal_timestamp.dylib"
+    install -m 0755 "$HW/System/Library/Frameworks/OpenGLES.framework/OpenGLES" "$ROOTFS/System/Library/Frameworks/OpenGLES.framework/OpenGLES"
+    install -m 0755 "$HW/System/Library/Frameworks/OpenGLE1.framework/OpenGLE1" "$ROOTFS/System/Library/Frameworks/OpenGLE1.framework/OpenGLE1"
+    install -m 0644 "$HW/System/Library/Frameworks/OpenGLE1.framework/Info.plist" "$ROOTFS/System/Library/Frameworks/OpenGLE1.framework/Info.plist"
+    install -m 0755 "$HW/System/Library/Frameworks/OpenGLE1.framework/GLEngin1.bundle/GLEngin1" "$ROOTFS/System/Library/Frameworks/OpenGLE1.framework/GLEngin1.bundle/GLEngin1"
+    install -m 0755 "$HW/System/Library/Frameworks/OpenGLE1.framework/libGFXShar10.dylib" "$ROOTFS/System/Library/Frameworks/OpenGLE1.framework/libGFXShar10.dylib"
+    install -m 0755 "$HW/System/Library/Frameworks/OpenGLE1.framework/libGLProgrammabilit1.dylib" "$ROOTFS/System/Library/Frameworks/OpenGLE1.framework/libGLProgrammabilit1.dylib"
+    install -m 0755 "$HW/System/Library/Extensions/AppleMetalGLRenderer.bundle/AppleMetalGLRenderer" "$ROOTFS/System/Library/Extensions/AppleMetalGLRenderer.bundle/AppleMetalGLRenderer"
+    install -m 0644 "$HW/System/Library/Extensions/AppleMetalGLRenderer.bundle/default.metallib" "$ROOTFS/System/Library/Extensions/AppleMetalGLRenderer.bundle/default.metallib"
+    [ -f "$I10/System/Library/Extensions/AppleMetalGLRenderer.bundle/Info.plist" ] && install -m 0644 "$I10/System/Library/Extensions/AppleMetalGLRenderer.bundle/Info.plist" "$ROOTFS/System/Library/Extensions/AppleMetalGLRenderer.bundle/Info.plist"
+    cp "$I10/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64" "$ROOTFS/private/var/skeuse64/dyld_shared_cache_arm64"
+    ln -sf /private/var/skeuse64/dyld_shared_cache_arm64 "$ROOTFS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
+    # Flip DSC OpenGLES LC_ID -> OpenGL6S so dyld loads on-disk Metal-backed OpenGLES
+    $PY - "$DSC" <<'EOPY'
+import sys
+f = open(sys.argv[1], "r+b")
+for o in (58070809, 58070828):
+    f.seek(o); f.write(b"6")
+f.close()
+EOPY
+    cat > "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.mtlcd.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.skeuse.mtlcd</string>
+<key>ProgramArguments</key><array><string>/usr/libexec/skeuse_mtlcd</string></array>
+<key>UserName</key><string>mobile</string>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>30</integer>
+<key>StandardErrorPath</key><string>/private/var/mobile/Library/Logs/skeuse_mtlcd.log</string>
+</dict></plist>
+PLIST
+    chmod 0644 "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.mtlcd.plist"
+fi
 
 echo "[4f] apps get akoff + services7 + jb7; launchd env is inherited by every app it starts"
 cat > "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.setenv.plist" <<'PLIST'
@@ -209,7 +271,7 @@ install -d "$ROOTFS/usr/share/skeuse" "$ROOTFS/private/var/Keychains"
 [ -f "$REPO/deploy/skeuse_tlsd/cacert.pem" ] && install -m 0644 "$REPO/deploy/skeuse_tlsd/cacert.pem" "$ROOTFS/usr/share/skeuse/cacert.pem"
 [ -f "$REPO/tools/ondevice/out/skeuse_tlsd" ] && install -m 0755 "$REPO/tools/ondevice/out/skeuse_tlsd" "$ROOTFS/usr/libexec/skeuse_tlsd"
 [ -f "$REPO/deploy/rootcas/TrustStore.sqlite3" ] && install -m 0644 "$REPO/deploy/rootcas/TrustStore.sqlite3" "$ROOTFS/private/var/Keychains/TrustStore.sqlite3"
-for lib in skeuse_services7.dylib skeuse_jb7.dylib skeuse_safari7.dylib skeuse_akoff64.dylib skeuse_ca_flush7.dylib skeuse_netd7.dylib skeuse_appsync7.dylib; do
+for lib in skeuse_services7.dylib skeuse_jb7.dylib skeuse_safari7.dylib skeuse_akoff64.dylib skeuse_ca_flush7.dylib skeuse_netd7.dylib skeuse_appsync7.dylib skeuse_cvmfix.dylib; do
     [ -f "$O7/$lib" ] && install -m 0755 "$O7/$lib" "$ROOTFS/usr/lib/$lib"
 done
 
