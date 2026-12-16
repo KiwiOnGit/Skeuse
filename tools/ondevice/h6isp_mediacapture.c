@@ -369,6 +369,8 @@ static CFStringRef *p_kFigCaptureStreamMetadata_SensorID;
 static CFStringRef *p_kFigCaptureStreamMetadata_AEStable;
 static CFStringRef *p_kFigCaptureStreamMetadata_AWBStable;
 static CFStringRef *p_kFigCaptureStreamMetadata_AFStable;
+static CFStringRef *p_kFigCaptureStreamMetadata_AFStatus;
+static CFStringRef *p_kFigCaptureStreamMetadata_CurrentFocusPosition;
 static CFStringRef *p_kFigCaptureStreamMetadata_FullyExposed;
 static CFStringRef *p_kFigCaptureStreamMetadata_ExposureTime;
 static CFStringRef *p_kFigCaptureStreamMetadata_ISOSpeedRating;
@@ -575,6 +577,8 @@ static int resolve_all_symbols(void) {
     OPT_SYM(hMT, kFigCaptureStreamMetadata_AEStable);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_AWBStable);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_AFStable);
+    OPT_SYM(hMT, kFigCaptureStreamMetadata_AFStatus);
+    OPT_SYM(hMT, kFigCaptureStreamMetadata_CurrentFocusPosition);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_FullyExposed);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_ExposureTime);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_ISOSpeedRating);
@@ -725,12 +729,15 @@ typedef struct H6Stream {
     int32_t              min_fps;
     int32_t              max_fps;
     int                  ae_enabled;
+    int                  ae_locked;
+    unsigned             rear_target;
     int                  awb_enabled;
 
     CMBufferQueueRef     preview_queue;
     CMBufferQueueRef     still_queue;
     CMVideoFormatDescriptionRef active_fmt_desc;
 
+    uint32_t             preview_w, preview_h;
     uint32_t             out_w;
     uint32_t             out_h;
     uint32_t             out_pixfmt;
@@ -739,6 +746,12 @@ typedef struct H6Stream {
     volatile int         running;
     volatile int         still_pending;
     uint32_t             frame_count;
+    bool                 focus_window_changed;
+    unsigned             focus_frames;
+    unsigned             settle_frames;
+    unsigned             focus_stable_samples;
+    unsigned             focus_dac;
+    int                  focus_position;
     uint32_t             still_count;
 
     H6BufferSlot         slots[H6_NUM_SLOTS];
@@ -824,7 +837,7 @@ static void recycle_free_slots_locked(H6Stream *st) {
     uint64_t async_ref[8];
     for (int i = 0; i < H6_NUM_SLOTS; i++) {
         H6BufferSlot *s = &st->slots[i];
-        CVPixelBufferRef chk_pb = s->bgra_pb ? s->bgra_pb : s->pb;
+        CVPixelBufferRef chk_pb = st->out_w != 4032 && s->bgra_pb ? s->bgra_pb : s->pb;
         if (!s->in_isp && s->pb && s->surf && chk_pb && p_CFGetRetainCount(chk_pb) == 1) {
             struct H6ISPSendBufferArgs arg;
             memset(&arg, 0, sizeof(arg));
@@ -1074,8 +1087,13 @@ static void choose_isp_preset(uint32_t ch, uint32_t out_w, uint32_t out_h, H6ISP
     memset(p, 0, sizeof(*p));
     /* Check if aspect ratio is roughly 16:9 (w/h > 1.55) */
     int is_16x9 = (out_w * 100 > out_h * 155);
+    if (ch == 0 && out_w == 4032) {
+        p->cfg_idx = 7;
+        p->sc_crop_w = 4032;
+        p->sc_crop_h = 3024;
+        return;
+    }
     if (ch == 0) {
-        /* Rear IMX247 */
         if (is_16x9 && out_w <= 1280) {
             /* Proven live in M1 */
             p->cfg_idx = 5;
@@ -1126,13 +1144,15 @@ static CFMutableDictionaryRef build_frame_metadata(H6Stream *st) {
     if (p_kFigCaptureStreamMetadata_AWBStable)
         dict_set_i32(m, *p_kFigCaptureStreamMetadata_AWBStable, 1);
     if (p_kFigCaptureStreamMetadata_AFStable)
-        dict_set_i32(m, *p_kFigCaptureStreamMetadata_AFStable, 1);
+        dict_set_i32(m, *p_kFigCaptureStreamMetadata_AFStable, !(st->focus_frames));
     if (p_kFigCaptureStreamMetadata_FullyExposed)
         dict_set_i32(m, *p_kFigCaptureStreamMetadata_FullyExposed, 1);
     {
-        CFStringRef kAF = p_CFStringCreateWithCString(NULL, "AFStatus", kCFStringEncodingUTF8);
+        if (p_kFigCaptureStreamMetadata_CurrentFocusPosition && !st->channel && st->focus_position >= 0)
+            dict_set_i32(m, *p_kFigCaptureStreamMetadata_CurrentFocusPosition, st->focus_position);
         CFStringRef kAE = p_CFStringCreateWithCString(NULL, "AELimitsReached", kCFStringEncodingUTF8);
-        if (kAF) { dict_set_i32(m, kAF, 4); p_CFRelease(kAF); }
+        if (p_kFigCaptureStreamMetadata_AFStatus)
+            dict_set_i32(m, *p_kFigCaptureStreamMetadata_AFStatus, st->focus_frames ? 2 : 4);
         if (kAE) { dict_set_i32(m, kAE, 0); p_CFRelease(kAE); }
     }
     if (p_kFigCaptureStreamMetadata_ExposureTime)
@@ -1150,11 +1170,24 @@ static inline uint8_t clamp_u8(int v) {
     return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
+/* Apply only to interior still-image samples. Adjacent chroma samples
+ * of the same component are two bytes apart in NV12. */
+static inline int smooth_sample(const uint8_t *p, int stride, int step, int limit) {
+    int center = *p, delta = 0;
+    for (int r = -stride; r <= stride; r += stride) {
+        for (int x = -step; x <= step; x += step) {
+            int d = p[r+x] - center;
+            delta += (unsigned)(d + limit) <= (unsigned)(2 * limit) ? d : 0;
+        }
+    }
+    return center + ((delta + 4) >> 3);
+}
+
 /* Fast integer NV12 (420f/420v) -> BGRA8888 conversion (~1 ms for 640x480 on A9).
  * When rotate180 != 0 (Rear IMX247 on N69, mounted 180 deg vs N41 IMX145), writes pixels
  * rotated 180 degrees in-place during conversion at zero extra memory/pass cost. */
 static void convert_nv12_to_bgra(IOSurfaceRef src_nv12, IOSurfaceRef dst_bgra,
-                                 uint32_t w, uint32_t h, int rotate180) {
+                                 uint32_t w, uint32_t h, uint32_t sw, uint32_t sh, int rotate180) {
     if (!src_nv12 || !dst_bgra) return;
     p_IOSurfaceLock(src_nv12, 1 /* ReadOnly */, NULL);
     p_IOSurfaceLock(dst_bgra, 0, NULL);
@@ -1166,19 +1199,58 @@ static void convert_nv12_to_bgra(IOSurfaceRef src_nv12, IOSurfaceRef dst_bgra,
     size_t dst_bpr = p_IOSurfaceGetBytesPerRow(dst_bgra);
 
     if (y_base && uv_base && dst_base) {
+        /* Match the iOS 6 still crop coordinate space. Both axes scale
+         * by 21/17. Map pixel centers, preserving the entire sensor view. */
+        bool still = sw == 4032 && sh == 3024 && w == 3264 && h == 2448;
+        uint8_t *lines = still ? malloc(2 * sw) : NULL;
+        int cached[2] = {-1, -1};
         for (uint32_t row = 0; row < h; row++) {
-            const uint8_t *yp  = y_base  + row * y_bpr;
-            const uint8_t *uvp = uv_base + (row >> 1) * uv_bpr;
+            unsigned sy = still ? (row * 21 + 2) / 17 : row * sh / h;
+            unsigned fy = still ? (row * 21 + 2) % 17 : 0;
+            const uint8_t *yp = y_base + sy * y_bpr;
+            const uint8_t *uvp = uv_base + ((sy + (fy >= 9)) >> 1) * uv_bpr;
+            if (lines) {
+                for (int r = sy; r <= (int)sy + 1; r++) {
+                    if (cached[r & 1] == r) continue;
+                    uint8_t *line = lines + (r & 1) * sw;
+                    const uint8_t *src = y_base + r * y_bpr;
+                    for (unsigned i = 0; i < sw; i++)
+                        line[i] = r && r + 1 < (int)sh && i && i + 1 < sw ?
+                            smooth_sample(src + i, y_bpr, 1, 16) : src[i];
+                    cached[r & 1] = r;
+                }
+            }
             uint32_t dst_row = rotate180 ? (h - 1u - row) : row;
             uint32_t *dp = (uint32_t *)(dst_base + dst_row * dst_bpr);
             for (uint32_t col = 0; col < w; col += 2) {
-                int u = (int)uvp[col]     - 128;
-                int v = (int)uvp[col + 1] - 128;
+                uint32_t x = sw == w ? col : col * sw / w;
+                uint32_t x1 = sw == w ? col + 1 : (col + 1) * sw / w;
+                int u = (int)uvp[x & ~1u]     - 128;
+                int v = (int)uvp[x | 1u] - 128;
+                int y0 = yp[x], y1 = yp[x1];
+                if (still) {
+                    unsigned cx = 2 * ((col / 2 * 21 + 10) / 17);
+                    if (sy >= 2 && sy + 3 < sh && cx >= 2 && cx + 3 < sw) {
+                        u = smooth_sample(uvp + cx, uv_bpr, 2, 24) - 128;
+                        v = smooth_sample(uvp + cx + 1, uv_bpr, 2, 24) - 128;
+                    }
+                    if (lines) {
+                        const uint8_t *a = lines + (sy & 1) * sw;
+                        const uint8_t *b = lines + ((sy + 1) & 1) * sw;
+                        for (unsigned j = 0; j < 2; j++) {
+                            unsigned px = (col + j) * 21 + 2;
+                            unsigned ix = px / 17, fx = px % 17;
+                            unsigned top = a[ix] * (17-fx) + a[ix+1] * fx;
+                            unsigned bot = b[ix] * (17-fx) + b[ix+1] * fx;
+                            int value = (top * (17-fy) + bot * fy + 144) / 289;
+                            if (j) y1 = value; else y0 = value;
+                        }
+                    }
+                }
                 int rv = (359 * v) >> 8;
                 int guv = (-88 * u - 183 * v) >> 8;
                 int bu = (454 * u) >> 8;
-                int y0 = (int)yp[col];
-                int y1 = (int)yp[col + 1];
+
                 uint32_t p0 = 0xFF000000u | ((uint32_t)clamp_u8(y0 + rv) << 16)
                                           | ((uint32_t)clamp_u8(y0 + guv) << 8)
                                           |  (uint32_t)clamp_u8(y0 + bu);
@@ -1194,9 +1266,43 @@ static void convert_nv12_to_bgra(IOSurfaceRef src_nv12, IOSurfaceRef dst_bgra,
                 }
             }
         }
+        free(lines);
     }
     p_IOSurfaceUnlock(dst_bgra, 0, NULL);
     p_IOSurfaceUnlock(src_nv12, 1, NULL);
+}
+
+static int start_sweep(H6Stream *st) {
+    struct { uint32_t reserved, opcode, channel; } focus = {0, 0x0407, 0};
+    pthread_mutex_lock(&st->dev->isp_lock);
+    int err = isp_send_cmd(st->dev->conn, &focus, sizeof(focus), "OneShotAF");
+    pthread_mutex_unlock(&st->dev->isp_lock);
+    if (!err) {
+        st->settle_frames = 0;
+        st->focus_frames = 1;
+        st->focus_stable_samples = 0;
+    }
+    return err;
+}
+
+/* Sample the full-range luma plane. Leave headroom for text on dark
+ * screens, with separate entry and recovery thresholds for stability. */
+static unsigned rear_bias(const uint8_t *y, size_t stride, unsigned current) {
+    unsigned clipped = 0, bright = 0, samples = 0;
+    if (!y || stride < 4032) return current;
+    for (unsigned r = 12; r < 3024; r += 25) {
+        for (unsigned x = 12; x < 4032; x += 25) {
+            unsigned v = y[r * stride + x];
+            clipped += v >= 251;
+            bright += v >= 226;
+            samples++;
+        }
+    }
+    if (clipped * 500 >= samples && current > 64)
+        return current > 80 ? current - 16 : 64;
+    if (bright * 500 < samples && current < 158)
+        return current < 142 ? current + 16 : 158;
+    return current;
 }
 
 static void on_frame_done(void *refcon, kern_return_t result, void **args, uint32_t numArgs) {
@@ -1215,7 +1321,36 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
         return;
     }
 
+    bool completed = !result && st->settle_frames && --st->settle_frames == 0;
+    if (st->focus_frames && result == 0) {
+        unsigned age = st->focus_frames++;
+        if (age % 3 == 0) {
+            struct { uint32_t reserved, opcode, channel; uint16_t dac, pad; }
+                sample = {0, 0x0709, 0, 0, 0};
+            pthread_mutex_lock(&dev->isp_lock);
+            int err = isp_send_cmd(dev->conn, &sample, sizeof(sample), "FocusDAC");
+            pthread_mutex_unlock(&dev->isp_lock);
+            if (!err && sample.dac == st->focus_dac)
+                st->focus_stable_samples++;
+            else
+                st->focus_stable_samples = 0;
+            st->focus_dac = sample.dac;
+            if ((age >= 15 && st->focus_stable_samples >= 2) || age >= 60) {
+                h6log("[h6isp] AF end age=%u dac=%u stable=%u\n", age, sample.dac, st->focus_stable_samples);
+                struct { uint32_t reserved, opcode, channel, value; } pos = {0, 0x0703, 0, 0};
+                pthread_mutex_lock(&dev->isp_lock);
+                int pos_err = isp_send_cmd(dev->conn, &pos, sizeof(pos), "FocusPosition");
+                pthread_mutex_unlock(&dev->isp_lock);
+                st->focus_position = pos_err ? -1 : (int)(pos.value & 255);
+                h6log("[h6isp] AF completed position=%d frame=%u\n", st->focus_position, st->frame_count);
+                st->focus_frames = 0;
+                st->settle_frames = 10;
+            }
+        }
+    }
     st->frame_count++;
+    if (st->still_count && st->frame_count % 30 == 0)
+        h6log("[h6isp] after still frame=%u preview=%d\n", st->frame_count, (int)p_CMBufferQueueGetBufferCount(st->preview_queue));
     if (st->frame_count <= 5 || (st->frame_count % 100) == 0 || result != 0) {
         h6log("[h6isp] ch=%u frame #%u slot=%u sid=%u result=0x%08x qcnt=%ld stillPending=%d\n",
               st->channel, st->frame_count, slot->index, slot->sid, (uint32_t)result,
@@ -1223,11 +1358,38 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
     }
 
     if (result == 0 && slot->pb && st->active_fmt_desc) {
-        CVPixelBufferRef out_pb = slot->pb;
-        if (slot->bgra_pb && slot->bgra_surf) {
-            convert_nv12_to_bgra(slot->surf, slot->bgra_surf, st->out_w, st->out_h,
-                                 (st->channel == 0) ? 1 : 0);
-            out_pb = slot->bgra_pb;
+        H6BufferSlot *preview = slot;
+        if (st->out_w == 4032) {
+            if (st->rear_target && st->ae_enabled && !st->ae_locked &&
+                !st->still_pending && st->frame_count % 10 == 0 &&
+                slot->surf && !p_IOSurfaceLock(slot->surf, 1, NULL)) {
+                unsigned next = rear_bias(p_IOSurfaceGetBaseAddressOfPlane(slot->surf, 0),
+                    p_IOSurfaceGetBytesPerRowOfPlane(slot->surf, 0), st->rear_target);
+                p_IOSurfaceUnlock(slot->surf, 1, NULL);
+                if (next != st->rear_target) {
+                    uint32_t cmd[5] = {0, 0x0204, 0, next, 0};
+                    pthread_mutex_lock(&dev->isp_lock);
+                    int err = isp_send_cmd(dev->conn, cmd, sizeof(cmd), "HighlightBias");
+                    pthread_mutex_unlock(&dev->isp_lock);
+                    h6log("[h6isp] rear target %u -> %u err=%d\n", st->rear_target, next, err);
+                    st->rear_target = err ? 0 : next;
+                }
+            }
+            preview = NULL;
+            for (unsigned n = 0; n < H6_NUM_SLOTS; n++) {
+                H6BufferSlot *candidate = &st->slots[(st->frame_count + n) % H6_NUM_SLOTS];
+                if (candidate->bgra_pb && candidate->bgra_surf &&
+                    p_CFGetRetainCount(candidate->bgra_pb) == 1) {
+                    preview = candidate;
+                    break;
+                }
+            }
+        }
+        CVPixelBufferRef out_pb = preview ? slot->pb : NULL;
+        if (preview && preview->bgra_pb && preview->bgra_surf) {
+            convert_nv12_to_bgra(slot->surf, preview->bgra_surf, st->preview_w, st->preview_h,
+                                 st->out_w, st->out_h, st->channel == 0);
+            out_pb = preview->bgra_pb;
         }
         int64_t ns = p_FigHostTimeToNanoseconds(mach_absolute_time());
         CMSampleTimingInfo timing;
@@ -1237,7 +1399,7 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
 
         CFMutableDictionaryRef meta = build_frame_metadata(st);
 
-        if (p_CMBufferQueueGetBufferCount(st->preview_queue) < 5) {
+        if (out_pb && p_CMBufferQueueGetBufferCount(st->preview_queue) < 5) {
             CMSampleBufferRef sbuf = NULL;
             OSStatus err = p_CMSampleBufferCreateForImageBuffer(
                 NULL, out_pb, true, NULL, NULL, st->active_fmt_desc, &timing, &sbuf);
@@ -1257,12 +1419,31 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
             }
         }
 
-        if (st->still_pending) {
+        if (st->still_pending && out_pb) {
             st->still_pending = 0;
             st->still_count++;
             CMSampleBufferRef still_sbuf = NULL;
+            CVPixelBufferRef photo_pb = NULL;
+            CMVideoFormatDescriptionRef photo_desc = NULL;
+            if (st->out_w == 4032) {
+                CFMutableDictionaryRef attrs = dict_create();
+                CFMutableDictionaryRef props = dict_create();
+                p_CFDictionarySetValue(attrs, *p_kCVPixelBufferIOSurfacePropertiesKey, props);
+                OSStatus alloc = p_CVPixelBufferCreate(NULL, 3264, 2448, 0x42475241, attrs, &photo_pb);
+                p_CFRelease(props);
+                p_CFRelease(attrs);
+                IOSurfaceRef target = photo_pb ? p_CVPixelBufferGetIOSurface(photo_pb) : NULL;
+                if (target) {
+                    convert_nv12_to_bgra(slot->surf, target, 3264, 2448, 4032, 3024, 1);
+                    alloc = p_CMVideoFormatDescriptionCreateForImageBuffer(NULL, photo_pb, &photo_desc);
+                }
+                h6log("[h6isp] 3264x2448 still ready=%d err=%d\n", photo_desc != NULL, (int)alloc);
+            }
             OSStatus err = p_CMSampleBufferCreateForImageBuffer(
-                NULL, out_pb, true, NULL, NULL, st->active_fmt_desc, &timing, &still_sbuf);
+                NULL, photo_desc ? photo_pb : out_pb, true, NULL, NULL,
+                photo_desc ? photo_desc : st->active_fmt_desc, &timing, &still_sbuf);
+            if (photo_desc) p_CFRelease(photo_desc);
+            if (photo_pb) p_CFRelease(photo_pb);
             if (err == 0 && still_sbuf) {
                 if (meta && p_kFigCaptureSampleBufferAttachmentKey_MetadataDictionary) {
                     p_CMSetAttachment(still_sbuf, *p_kFigCaptureSampleBufferAttachmentKey_MetadataDictionary,
@@ -1282,8 +1463,12 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
 
     /* Recycle any free slots back to the ISP */
     recycle_free_slots_locked(st);
-
+    CFMutableDictionaryRef info = completed ? build_frame_metadata(st) : NULL;
     pthread_mutex_unlock(&st->lock);
+    if (completed && p_kFigCaptureStreamNotification_AFOperationCompleted)
+        p_CMNotificationCenterPostNotification(p_FigCaptureDeviceGetNotificationCenter(),
+            *p_kFigCaptureStreamNotification_AFOperationCompleted, st->self_ref, info);
+    if (info) p_CFRelease(info);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1321,10 +1506,24 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
                           ? (st->color_range_full ? PIXFMT_420F : PIXFMT_420V)
                           : fmt->pixfmt;
 
+    st->rear_target = 0;
+    st->ae_locked = 0;
+    st->preview_w = out_w;
+    st->preview_h = out_h;
+    bool photo = st->channel == 0 && out_w == 640 && out_h == 480;
+    int slots = photo ? 4 : H6_NUM_SLOTS;
+    if (photo) {
+        out_w = 4032;
+        out_h = 3024;
+    }
     st->out_w      = out_w;
     st->out_h      = out_h;
     st->out_pixfmt = out_pf;
+    st->focus_frames = 0;
+    st->focus_position = -1;
+    st->settle_frames = 0;
     st->frame_count = 0;
+    st->focus_window_changed = false;
     st->still_pending = 0;
 
     if (st->active_fmt_desc) {
@@ -1332,7 +1531,7 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
         st->active_fmt_desc = NULL;
     }
 
-    /* Allocate 8 CVPixelBuffer (IOSurface NV12) ring slots BEFORE SetOutputFormat so
+    /* Allocate CVPixelBuffer (IOSurface NV12) ring slots BEFORE SetOutputFormat so
      * we can read the exact CoreVideo/IOSurface plane strides and match them in 0x0b01. */
     CFMutableDictionaryRef pb_attrs = dict_create();
     CFMutableDictionaryRef io_props = dict_create();
@@ -1345,7 +1544,7 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
     uint32_t stride_y  = (out_w + 63u) & ~63u;
     uint32_t stride_uv = stride_y;
 
-    for (int i = 0; i < H6_NUM_SLOTS; i++) {
+    for (int i = 0; i < slots; i++) {
         CVPixelBufferRef pb = NULL;
         OSStatus perr = p_CVPixelBufferCreate(NULL, out_w, out_h, out_pf, pb_attrs, &pb);
         if (perr != 0 || !pb) {
@@ -1388,20 +1587,6 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
         st->slots[i].bgra_surf = NULL;
         st->slots[i].in_isp    = 0;
 
-        /* Allocate matching IOSurface-backed BGRA CVPixelBuffer for CA_NO_ACCEL live preview + SW JPEG */
-        CFMutableDictionaryRef bgra_attrs = dict_create();
-        dict_set_i32(bgra_attrs, *p_kCVPixelBufferWidthKey, (int32_t)out_w);
-        dict_set_i32(bgra_attrs, *p_kCVPixelBufferHeightKey, (int32_t)out_h);
-        dict_set_i32(bgra_attrs, *p_kCVPixelBufferPixelFormatTypeKey, 0x42475241 /* 'BGRA' */);
-        dict_set_i32(bgra_attrs, *p_kCVPixelBufferBytesPerRowAlignmentKey, 64);
-        p_CFDictionarySetValue(bgra_attrs, *p_kCVPixelBufferIOSurfacePropertiesKey, io_props);
-        CVPixelBufferRef bpb = NULL;
-        if (p_CVPixelBufferCreate(NULL, out_w, out_h, 0x42475241, bgra_attrs, &bpb) == 0 && bpb) {
-            st->slots[i].bgra_pb   = bpb;
-            st->slots[i].bgra_surf = p_CVPixelBufferGetIOSurface(bpb);
-        }
-        p_CFRelease(bgra_attrs);
-
         if (i == 0 && surf) {
             size_t b0 = p_IOSurfaceGetBytesPerRowOfPlane(surf, 0);
             size_t b1 = p_IOSurfaceGetBytesPerRowOfPlane(surf, 1);
@@ -1414,6 +1599,22 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
                   (unsigned)p_IOSurfaceGetWidthOfPlane(surf, 1),
                   (unsigned)p_IOSurfaceGetHeightOfPlane(surf, 1), stride_uv);
         }
+    }
+    for (int i = 0; i < H6_NUM_SLOTS; i++) {
+        /* Allocate an independent BGRA preview buffer */
+        CFMutableDictionaryRef bgra_attrs = dict_create();
+        dict_set_i32(bgra_attrs, *p_kCVPixelBufferWidthKey, (int32_t)st->preview_w);
+        dict_set_i32(bgra_attrs, *p_kCVPixelBufferHeightKey, (int32_t)st->preview_h);
+        dict_set_i32(bgra_attrs, *p_kCVPixelBufferPixelFormatTypeKey, 0x42475241 /* 'BGRA' */);
+        dict_set_i32(bgra_attrs, *p_kCVPixelBufferBytesPerRowAlignmentKey, 64);
+        p_CFDictionarySetValue(bgra_attrs, *p_kCVPixelBufferIOSurfacePropertiesKey, io_props);
+        CVPixelBufferRef bpb = NULL;
+        if (p_CVPixelBufferCreate(NULL, st->preview_w, st->preview_h, 0x42475241, bgra_attrs, &bpb) == 0 && bpb) {
+            st->slots[i].bgra_pb   = bpb;
+            st->slots[i].bgra_surf = p_CVPixelBufferGetIOSurface(bpb);
+        }
+        p_CFRelease(bgra_attrs);
+
     }
     p_CFRelease(io_props);
     p_CFRelease(pb_attrs);
@@ -1468,7 +1669,8 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
             c801 = {0, 0x0801, 0, st->channel, preset.sc_crop_x, preset.sc_crop_y, preset.sc_crop_w, preset.sc_crop_h};
         if (isp_send_cmd(dev->conn, &c801, sizeof(c801), "SetScalerCrop") != 0) goto fail_sensor_off;
 
-        uint32_t cr_flag = (out_pf == PIXFMT_420F) ? 1u : 0u;
+        /* Mode 7: zero gives full-range NV12 for our BGRA conversion. */
+        uint32_t cr_flag = photo ? 0u : (out_pf == PIXFMT_420F) ? 1u : 0u;
         struct __attribute__((packed)) {
             uint32_t r; uint16_t op, pad; uint32_t ch, w, h, colorRange, outFmt, s0, s1, r2, arg7;
         } cb01 = {0, 0x0b01, 0, st->channel, out_w, out_h, cr_flag, 0, stride_y, stride_uv, 0, 0};
@@ -1504,7 +1706,7 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
     {
         struct H6ISPSendBufferArgs bufs[H6_NUM_SLOTS];
         memset(bufs, 0, sizeof(bufs));
-        for (int i = 0; i < H6_NUM_SLOTS; i++) {
+        for (int i = 0; i < slots; i++) {
             bufs[i].callback  = (uint64_t)(uintptr_t)on_frame_done;
             bufs[i].refcon    = (uint64_t)(uintptr_t)&st->slots[i];
             bufs[i].surfaceID = st->slots[i].sid;
@@ -1518,10 +1720,10 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
         uint64_t async_ref[8];
         memset(async_ref, 0, sizeof(async_ref));
         kr = p_IOConnectCallAsyncMethod(dev->conn, 5, dev->wake_port, async_ref, 8,
-                                        NULL, 0, bufs, sizeof(bufs),
+                                        NULL, 0, bufs, slots * sizeof(bufs[0]),
                                         NULL, NULL, NULL, NULL);
         h6log("[h6isp] sel 5 (SendBuffers x%d ch=%u pool=%u): kr=0x%08x\n",
-              H6_NUM_SLOTS, st->channel, st->pool_id, (uint32_t)kr);
+              slots, st->channel, st->pool_id, (uint32_t)kr);
         if (kr != 0) {
             for (int i = 0; i < H6_NUM_SLOTS; i++) st->slots[i].in_isp = 0;
             goto fail_sensor_off;
@@ -1532,7 +1734,7 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
     st->running = 1;
     dev->active_stream_count++;
 
-    /* StartCamera (0x0100) + EnableAE (0x0200) + EnableAWB (0x0300) + Rear EnableCAF (0x840f) */
+    /* StartCamera (0x0100) + EnableAE (0x0200) + EnableAWB (0x0300) + Rear DisableCAF (0x840f) */
     {
         struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
             c100 = {0, 0x0100, 0, st->channel};
@@ -1547,6 +1749,12 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
                 c200 = {0, 0x0200, 0, st->channel};
             isp_send_cmd(dev->conn, &c200, sizeof(c200), "EnableAE");
+            if (st->channel == 0 && out_w == 4032 && out_h == 3024) {
+                /* Rear full-resolution path. Neutral is 256, target ~-0.7 EV. */
+                uint32_t bias[5] = {0, 0x0204, 0, 158, 0};
+                if (!isp_send_cmd(dev->conn, bias, sizeof(bias), "RearExposureBias"))
+                    st->rear_target = bias[3];
+            }
         }
         if (st->awb_enabled) {
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
@@ -1555,8 +1763,8 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
         }
         if (st->channel == 0) {
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; uint8_t en, mode; uint16_t pad2; }
-                c840f = {0, 0x840f, 0, 0, 1, 0, 0};
-            isp_send_cmd(dev->conn, &c840f, sizeof(c840f), "EnableCAF");
+                c840f = {0, 0x840f, 0, 0, 0, 0, 0};
+            isp_send_cmd(dev->conn, &c840f, sizeof(c840f), "DisableCAF");
         }
     }
 
@@ -1927,11 +2135,13 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
     }
 
     if (key_eq(key, p_kFigCaptureStreamProperty_LockAENow)) {
+        st->ae_locked = 1;
         stream_send_3a_cmd(st, 0x0201, "LockAE");
         h6log("[h6isp] Stream[%u] SetProperty(%s)\n", st->channel, kname);
         return 0;
     }
     if (key_eq(key, p_kFigCaptureStreamProperty_UnlockAENow)) {
+        st->ae_locked = 0;
         stream_send_3a_cmd(st, 0x0200, "UnlockAE");
         h6log("[h6isp] Stream[%u] SetProperty(%s)\n", st->channel, kname);
         return 0;
@@ -1947,15 +2157,30 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
         return 0;
     }
 
+    extern int strcmp(const char *, const char *);
+    if (st->channel == 0 && st->dev && strcmp(kname, "AFWindowParams") == 0) {
+        pthread_mutex_lock(&st->lock);
+        st->focus_window_changed = true;
+        pthread_mutex_unlock(&st->lock);
+        return 0;
+    }
+
     if (key_eq(key, p_kFigCaptureStreamProperty_AutoFocusNow)) {
         if (st->channel == 0 && st->dev) {
-            pthread_mutex_lock(&st->dev->isp_lock);
-            if (st->dev->isp_opened && st->dev->conn && st->running) {
-                struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; uint8_t en, mode; uint16_t pad2; }
-                    c840f = {0, 0x840f, 0, 0, 1, 0, 0};
-                isp_send_cmd(st->dev->conn, &c840f, sizeof(c840f), "AutoFocusNow(CAF)");
+            pthread_mutex_lock(&st->lock);
+            int err = 0;
+            if (st->running) {
+                /* Merge automatic requests while the lens is moving.
+                 * A new focus window can interrupt an active sweep. */
+                if ((!st->focus_frames && !st->settle_frames) || st->focus_window_changed) {
+                    h6log("[h6isp] AF request frame=%u window=%d\n",
+                          st->frame_count, st->focus_window_changed);
+                    err = start_sweep(st);
+                }
+                st->focus_window_changed = false;
             }
-            pthread_mutex_unlock(&st->dev->isp_lock);
+            pthread_mutex_unlock(&st->lock);
+            return err;
         }
         if (p_kFigCaptureStreamNotification_AFOperationCompleted) {
             p_CMNotificationCenterPostNotification(
