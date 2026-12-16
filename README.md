@@ -2,7 +2,7 @@
 
 **Legacy iOS versions on A9**
 
-iOS versions running on phones that were too new for them. Skeuse is a community project designed to run legacy iOS versions on hardware that was never meant to support them — currently **iOS 6.1.4** and **iOS 7.1.2** on the **iPhone SE (1st gen)**, with **iOS 6.1.4 on iPhone 6s support coming soon** and more devices and processors coming soon.
+iOS versions running on phones that were too new for them. Skeuse is a community project designed to run legacy iOS versions on hardware that was never meant to support them — currently **iOS 6.1.4** and **iOS 7.1.2** on the **iPhone SE (1st gen)**, with **future device support coming soon** and more devices and processors coming soon.
 
 ---
 
@@ -19,7 +19,6 @@ Use **[Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager)**: it downloa
 | Device | Chip | iOS Versions | State |
 |---|---|---|---|
 | iPhone SE (1st gen, `n69` / `iPhone8,4`) | A9 | iOS 6.1.4, iOS 7.1.2 | Supported |
-| iPhone 6s (`n71` / `iPhone8,1`) | A9 | iOS 6.1.4 | Coming soon |
 | Additional devices & processors | — | — | Planned |
 
 ---
