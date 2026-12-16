@@ -369,6 +369,8 @@ static CFStringRef *p_kFigCaptureStreamMetadata_SensorID;
 static CFStringRef *p_kFigCaptureStreamMetadata_AEStable;
 static CFStringRef *p_kFigCaptureStreamMetadata_AWBStable;
 static CFStringRef *p_kFigCaptureStreamMetadata_AFStable;
+static CFStringRef *p_kFigCaptureStreamMetadata_AFStatus;
+static CFStringRef *p_kFigCaptureStreamMetadata_CurrentFocusPosition;
 static CFStringRef *p_kFigCaptureStreamMetadata_FullyExposed;
 static CFStringRef *p_kFigCaptureStreamMetadata_ExposureTime;
 static CFStringRef *p_kFigCaptureStreamMetadata_ISOSpeedRating;
@@ -575,6 +577,8 @@ static int resolve_all_symbols(void) {
     OPT_SYM(hMT, kFigCaptureStreamMetadata_AEStable);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_AWBStable);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_AFStable);
+    OPT_SYM(hMT, kFigCaptureStreamMetadata_AFStatus);
+    OPT_SYM(hMT, kFigCaptureStreamMetadata_CurrentFocusPosition);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_FullyExposed);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_ExposureTime);
     OPT_SYM(hMT, kFigCaptureStreamMetadata_ISOSpeedRating);
@@ -739,6 +743,12 @@ typedef struct H6Stream {
     volatile int         running;
     volatile int         still_pending;
     uint32_t             frame_count;
+    bool                 focus_window_changed;
+    unsigned             focus_frames;
+    unsigned             settle_frames;
+    unsigned             focus_stable_samples;
+    unsigned             focus_dac;
+    int                  focus_position;
     uint32_t             still_count;
 
     H6BufferSlot         slots[H6_NUM_SLOTS];
@@ -1126,13 +1136,15 @@ static CFMutableDictionaryRef build_frame_metadata(H6Stream *st) {
     if (p_kFigCaptureStreamMetadata_AWBStable)
         dict_set_i32(m, *p_kFigCaptureStreamMetadata_AWBStable, 1);
     if (p_kFigCaptureStreamMetadata_AFStable)
-        dict_set_i32(m, *p_kFigCaptureStreamMetadata_AFStable, 1);
+        dict_set_i32(m, *p_kFigCaptureStreamMetadata_AFStable, !(st->focus_frames));
     if (p_kFigCaptureStreamMetadata_FullyExposed)
         dict_set_i32(m, *p_kFigCaptureStreamMetadata_FullyExposed, 1);
     {
-        CFStringRef kAF = p_CFStringCreateWithCString(NULL, "AFStatus", kCFStringEncodingUTF8);
+        if (p_kFigCaptureStreamMetadata_CurrentFocusPosition && !st->channel && st->focus_position >= 0)
+            dict_set_i32(m, *p_kFigCaptureStreamMetadata_CurrentFocusPosition, st->focus_position);
         CFStringRef kAE = p_CFStringCreateWithCString(NULL, "AELimitsReached", kCFStringEncodingUTF8);
-        if (kAF) { dict_set_i32(m, kAF, 4); p_CFRelease(kAF); }
+        if (p_kFigCaptureStreamMetadata_AFStatus)
+            dict_set_i32(m, *p_kFigCaptureStreamMetadata_AFStatus, st->focus_frames ? 2 : 4);
         if (kAE) { dict_set_i32(m, kAE, 0); p_CFRelease(kAE); }
     }
     if (p_kFigCaptureStreamMetadata_ExposureTime)
@@ -1199,6 +1211,19 @@ static void convert_nv12_to_bgra(IOSurfaceRef src_nv12, IOSurfaceRef dst_bgra,
     p_IOSurfaceUnlock(src_nv12, 1, NULL);
 }
 
+static int start_sweep(H6Stream *st) {
+    struct { uint32_t reserved, opcode, channel; } focus = {0, 0x0407, 0};
+    pthread_mutex_lock(&st->dev->isp_lock);
+    int err = isp_send_cmd(st->dev->conn, &focus, sizeof(focus), "OneShotAF");
+    pthread_mutex_unlock(&st->dev->isp_lock);
+    if (!err) {
+        st->settle_frames = 0;
+        st->focus_frames = 1;
+        st->focus_stable_samples = 0;
+    }
+    return err;
+}
+
 static void on_frame_done(void *refcon, kern_return_t result, void **args, uint32_t numArgs) {
     (void)args;
     (void)numArgs;
@@ -1215,6 +1240,33 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
         return;
     }
 
+    bool completed = !result && st->settle_frames && --st->settle_frames == 0;
+    if (st->focus_frames && result == 0) {
+        unsigned age = st->focus_frames++;
+        if (age % 3 == 0) {
+            struct { uint32_t reserved, opcode, channel; uint16_t dac, pad; }
+                sample = {0, 0x0709, 0, 0, 0};
+            pthread_mutex_lock(&dev->isp_lock);
+            int err = isp_send_cmd(dev->conn, &sample, sizeof(sample), "FocusDAC");
+            pthread_mutex_unlock(&dev->isp_lock);
+            if (!err && sample.dac == st->focus_dac)
+                st->focus_stable_samples++;
+            else
+                st->focus_stable_samples = 0;
+            st->focus_dac = sample.dac;
+            if ((age >= 15 && st->focus_stable_samples >= 2) || age >= 60) {
+                h6log("[h6isp] AF end age=%u dac=%u stable=%u\n", age, sample.dac, st->focus_stable_samples);
+                struct { uint32_t reserved, opcode, channel, value; } pos = {0, 0x0703, 0, 0};
+                pthread_mutex_lock(&dev->isp_lock);
+                int pos_err = isp_send_cmd(dev->conn, &pos, sizeof(pos), "FocusPosition");
+                pthread_mutex_unlock(&dev->isp_lock);
+                st->focus_position = pos_err ? -1 : (int)(pos.value & 255);
+                h6log("[h6isp] AF completed position=%d frame=%u\n", st->focus_position, st->frame_count);
+                st->focus_frames = 0;
+                st->settle_frames = 10;
+            }
+        }
+    }
     st->frame_count++;
     if (st->frame_count <= 5 || (st->frame_count % 100) == 0 || result != 0) {
         h6log("[h6isp] ch=%u frame #%u slot=%u sid=%u result=0x%08x qcnt=%ld stillPending=%d\n",
@@ -1282,8 +1334,12 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
 
     /* Recycle any free slots back to the ISP */
     recycle_free_slots_locked(st);
-
+    CFMutableDictionaryRef info = completed ? build_frame_metadata(st) : NULL;
     pthread_mutex_unlock(&st->lock);
+    if (completed && p_kFigCaptureStreamNotification_AFOperationCompleted)
+        p_CMNotificationCenterPostNotification(p_FigCaptureDeviceGetNotificationCenter(),
+            *p_kFigCaptureStreamNotification_AFOperationCompleted, st->self_ref, info);
+    if (info) p_CFRelease(info);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1324,7 +1380,11 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
     st->out_w      = out_w;
     st->out_h      = out_h;
     st->out_pixfmt = out_pf;
+    st->focus_frames = 0;
+    st->focus_position = -1;
+    st->settle_frames = 0;
     st->frame_count = 0;
+    st->focus_window_changed = false;
     st->still_pending = 0;
 
     if (st->active_fmt_desc) {
@@ -1332,7 +1392,7 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
         st->active_fmt_desc = NULL;
     }
 
-    /* Allocate 8 CVPixelBuffer (IOSurface NV12) ring slots BEFORE SetOutputFormat so
+    /* Allocate CVPixelBuffer (IOSurface NV12) ring slots BEFORE SetOutputFormat so
      * we can read the exact CoreVideo/IOSurface plane strides and match them in 0x0b01. */
     CFMutableDictionaryRef pb_attrs = dict_create();
     CFMutableDictionaryRef io_props = dict_create();
@@ -1388,7 +1448,7 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
         st->slots[i].bgra_surf = NULL;
         st->slots[i].in_isp    = 0;
 
-        /* Allocate matching IOSurface-backed BGRA CVPixelBuffer for CA_NO_ACCEL live preview + SW JPEG */
+        /* Allocate an independent BGRA preview buffer */
         CFMutableDictionaryRef bgra_attrs = dict_create();
         dict_set_i32(bgra_attrs, *p_kCVPixelBufferWidthKey, (int32_t)out_w);
         dict_set_i32(bgra_attrs, *p_kCVPixelBufferHeightKey, (int32_t)out_h);
@@ -1532,7 +1592,7 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
     st->running = 1;
     dev->active_stream_count++;
 
-    /* StartCamera (0x0100) + EnableAE (0x0200) + EnableAWB (0x0300) + Rear EnableCAF (0x840f) */
+    /* StartCamera (0x0100) + EnableAE (0x0200) + EnableAWB (0x0300) + Rear DisableCAF (0x840f) */
     {
         struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
             c100 = {0, 0x0100, 0, st->channel};
@@ -1555,8 +1615,8 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
         }
         if (st->channel == 0) {
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; uint8_t en, mode; uint16_t pad2; }
-                c840f = {0, 0x840f, 0, 0, 1, 0, 0};
-            isp_send_cmd(dev->conn, &c840f, sizeof(c840f), "EnableCAF");
+                c840f = {0, 0x840f, 0, 0, 0, 0, 0};
+            isp_send_cmd(dev->conn, &c840f, sizeof(c840f), "DisableCAF");
         }
     }
 
@@ -1947,15 +2007,30 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
         return 0;
     }
 
+    extern int strcmp(const char *, const char *);
+    if (st->channel == 0 && st->dev && strcmp(kname, "AFWindowParams") == 0) {
+        pthread_mutex_lock(&st->lock);
+        st->focus_window_changed = true;
+        pthread_mutex_unlock(&st->lock);
+        return 0;
+    }
+
     if (key_eq(key, p_kFigCaptureStreamProperty_AutoFocusNow)) {
         if (st->channel == 0 && st->dev) {
-            pthread_mutex_lock(&st->dev->isp_lock);
-            if (st->dev->isp_opened && st->dev->conn && st->running) {
-                struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; uint8_t en, mode; uint16_t pad2; }
-                    c840f = {0, 0x840f, 0, 0, 1, 0, 0};
-                isp_send_cmd(st->dev->conn, &c840f, sizeof(c840f), "AutoFocusNow(CAF)");
+            pthread_mutex_lock(&st->lock);
+            int err = 0;
+            if (st->running) {
+                /* Merge automatic requests while the lens is moving.
+                 * A new focus window can interrupt an active sweep. */
+                if ((!st->focus_frames && !st->settle_frames) || st->focus_window_changed) {
+                    h6log("[h6isp] AF request frame=%u window=%d\n",
+                          st->frame_count, st->focus_window_changed);
+                    err = start_sweep(st);
+                }
+                st->focus_window_changed = false;
             }
-            pthread_mutex_unlock(&st->dev->isp_lock);
+            pthread_mutex_unlock(&st->lock);
+            return err;
         }
         if (p_kFigCaptureStreamNotification_AFOperationCompleted) {
             p_CMNotificationCenterPostNotification(
