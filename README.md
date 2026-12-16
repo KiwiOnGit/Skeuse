@@ -142,6 +142,7 @@ Booting is tethered: a hard reset returns to the normal OS, and a DFU boot is ne
 ## Credits
 
 - **[KiwiOnGit](https://github.com/KiwiOnGit)** — Maintainer
+- **[erhoof](https://github.com/erhoof)** — Contributor
 - **[TJDownchurch](https://github.com/TJDownchurch)** — Contributor
 
 See [credits.md](credits.md) for full contributor and third-party attributions, including:

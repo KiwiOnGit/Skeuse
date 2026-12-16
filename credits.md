@@ -7,6 +7,7 @@ Project Skeuse gratefully acknowledges its contributors and the open-source proj
 ## Maintainer & Contributors
 
 - **[KiwiOnGit](https://github.com/KiwiOnGit)** — Maintainer & Creator
+- **[erhoof](https://github.com/erhoof)** — Contributor (iOS 6 FSEvents RPC timeout, `launchd` log mask fix, A9 Metal `IOSurface` alignment, and workqueue QoS/overcommit translation)
 - **[TJDownchurch](https://github.com/TJDownchurch)** — Contributor (`/bin/launchctl` boot-args gate patch, per-phone `sshd` host key generation, and iOS 15 SSH ramdisk `mount_hfs` fix)
 
 ---
