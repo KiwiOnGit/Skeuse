@@ -1199,6 +1199,42 @@ static void convert_nv12_to_bgra(IOSurfaceRef src_nv12, IOSurfaceRef dst_bgra,
     p_IOSurfaceUnlock(src_nv12, 1, NULL);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Per-device rear-camera orientation                                         */
+/* The rear sensor's physical mounting differs by 180 deg between boards. The */
+/* convert path above rotates the rear channel 180 deg, which is correct for  */
+/* the iPhone SE (N69: IMX247 mounted 180 deg vs the N41 IMX145 this was first */
+/* ported from). On the iPhone 6s (N71/N71m) the rear module is mounted the    */
+/* other way round, so that same rotation leaves the preview upside down --    */
+/* there the rear channel must NOT be rotated. Probe the board at runtime      */
+/* (sysctl works in the unsandboxed mediaserverd) so one shared binary is      */
+/* correct on every device: default to the proven N69 behaviour and only drop  */
+/* the rotation on the known 6s boards. Fixes preview + SW-JPEG stills in every */
+/* camera app at once, since this is the single NV12->BGRA conversion point.   */
+static int h6_str_has_prefix(const char *s, const char *pfx) {
+    while (*pfx) { if (*s++ != *pfx++) return 0; }
+    return 1;
+}
+
+static int rear_needs_rotate180(void) {
+    static int cached = -1;                 /* -1 = not yet probed */
+    if (cached >= 0) return cached;
+    extern int sysctlbyname(const char *, void *, size_t *, void *, size_t);
+    char buf[64];
+    size_t len;
+    cached = 1;                             /* default: proven N69 behaviour */
+    len = sizeof(buf); memset(buf, 0, sizeof(buf));
+    if (sysctlbyname("hw.model", buf, &len, NULL, 0) == 0 &&
+        h6_str_has_prefix(buf, "N71"))      /* iPhone 6s: N71AP / N71mAP */
+        cached = 0;
+    len = sizeof(buf); memset(buf, 0, sizeof(buf));
+    if (sysctlbyname("hw.machine", buf, &len, NULL, 0) == 0 &&
+        h6_str_has_prefix(buf, "iPhone8,1")) /* iPhone 6s */
+        cached = 0;
+    h6log("[h6isp] rear rotate180=%d (hw.model/hw.machine probe)\n", cached);
+    return cached;
+}
+
 static void on_frame_done(void *refcon, kern_return_t result, void **args, uint32_t numArgs) {
     (void)args;
     (void)numArgs;
@@ -1226,7 +1262,7 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
         CVPixelBufferRef out_pb = slot->pb;
         if (slot->bgra_pb && slot->bgra_surf) {
             convert_nv12_to_bgra(slot->surf, slot->bgra_surf, st->out_w, st->out_h,
-                                 (st->channel == 0) ? 1 : 0);
+                                 (st->channel == 0) ? rear_needs_rotate180() : 0);
             out_pb = slot->bgra_pb;
         }
         int64_t ns = p_FigHostTimeToNanoseconds(mach_absolute_time());

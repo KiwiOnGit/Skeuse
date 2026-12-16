@@ -207,4 +207,24 @@ Blacklist (kept letterboxed): Calculator, MobileNotes. These are broken by a sep
 port bug — confirmed broken from a clean cold boot with the hook fully disabled and with them blacklisted
 — not by the display work. Compass and Cydia function but don't expand (their own fixed layouts); that is
 cosmetic, not a crash. Separate follow-ups, not part of the display task: Calculator/Notes rendering, and
-the back camera being upside-down (needs 180deg rotation).
+the back camera being upside-down (RESOLVED -- see below).
+
+## RESOLVED: back camera upside-down via per-device rear rotate180 (2026-12-16)
+
+The back-camera preview (and SW-JPEG stills) came up rotated 180deg on the 6s. It is NOT a config issue:
+tested live, rotating the rear `SensorOrientation`/`PreviewVideoRotationDegrees` in
+`MediaToolbox.framework/N69/AVCaptureSession.plist` had no effect (mediaserverd reloaded, still upside
+down), and the `n71ap` DeviceTree carries no rear-camera orientation property (only gyro/accel/compass/
+display do). Apple's own `H6ISP.mediacapture` is arm64 and unusable from the 32-bit iOS 6 userland, so the
+port drives the A9 ISP with its own 32-bit armv7s plugin, `tools/ondevice/h6isp_mediacapture.c`. That
+plugin's `convert_nv12_to_bgra()` hardcoded the rear channel (0) to `rotate180=1` -- correct for the SE
+(N69: rear IMX247 mounted 180deg vs the N41 IMX145 it was first ported from), wrong for the 6s (N71: rear
+module mounted the other way).
+
+Fix: `rear_needs_rotate180()` probes `sysctl hw.model` (N71AP/N71mAP) and `hw.machine` (iPhone8,1) at
+runtime -- sysctl works in the unsandboxed mediaserverd, unlike the MobileGestalt gate that failed for the
+display work -- and drops the rear rotation only on the 6s boards, defaulting to the proven N69 behaviour
+everywhere else (so it is no-regression on the SE and self-correcting from one shared binary; the 6s
+inherits the SE rootfs, so no `port_rootfs_6s.py` change is needed). Required adding `_sysctlbyname` to the
+`tools/ondevice/tbd/libSystem.tbd` link stub. Front camera path is unchanged (`rotate180=0` already).
+Verified live: device reported `N71AP` / `iPhone8,1`, user confirmed the back camera is right-way-up.
