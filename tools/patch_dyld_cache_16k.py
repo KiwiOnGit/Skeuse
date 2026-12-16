@@ -97,17 +97,20 @@ with open(p, "r+b") as f:
     else:
         raise RuntimeError("Unexpected pthread workqueue request hook or cave bytes")
 
-    # Clear dgq_pending and drain the requested root queue first. An overcommit
-    # worker requested for an XPC reply must not block on another root's backlog.
-    # Then keep the existing fallback sweep of all eight root queues.
+    # With request priorities translated, each worker can serve its own root.
+    # Sweeping other roots clears unrelated pending requests and lets workers
+    # repeatedly request replacements when another root's head is locked.
     drain_previous = bytes.fromhex(
         "70b44bf67625c0f2b6157d440026002455f8260038b141690c60bff35b8f826a0ab1"
         "e1f75dff0136082ef1d370bce2f7a3b8"
     )
-    drain_cave = bytes.fromhex(
+    drain_ordered = bytes.fromhex(
         "78b400202860bff35b8f2046e1f768ff4bf66825c0f2b6157d440026002455f82600"
         "38b141690c60bff35b8f826a0ab1e1f756ff0136082ef1d378bce2f79cb8"
     )
+    # movs r0, #0; str r0, [r5]; b.w 0x3928a7ce
+    # Clear only this root's pending flag, then use the stock barrier and drain.
+    drain_cave = bytes.fromhex("00202860e2f7b3b8").ljust(len(drain_ordered), b"\0")
     drain_hook = bytes.fromhex("1df04ebf")  # b.w 0x392a8660
     f.seek(0x928a7d4)
     if f.read(4) == bytes.fromhex("1df044bf"):
@@ -120,13 +123,13 @@ with open(p, "r+b") as f:
         drain_body = f.read(len(drain_cave))
         if drain_body not in (bytes(len(drain_cave)),
                               drain_previous.ljust(len(drain_cave), b"\0"),
-                              drain_cave):
+                              drain_ordered, drain_cave):
             raise RuntimeError("Unexpected _dispatch_worker_thread2 cave bytes")
         f.seek(0x92a8660)
         f.write(drain_cave)
         f.seek(0x928a7c0)
         f.write(drain_hook)
-        print("Applied _dispatch_worker_thread2 requested-root-first drain (0x3928a7c0 -> 0x392a8660).")
+        print("Applied _dispatch_worker_thread2 requested-root-only drain (0x3928a7c0 -> 0x392a8660).")
     else:
         raise RuntimeError(f"Unexpected bytes at 0x928a7c0: {cur2.hex()}")
 
