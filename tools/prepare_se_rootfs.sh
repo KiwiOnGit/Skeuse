@@ -547,9 +547,12 @@ PY
 fi
 
 # 4. Install iPhone SE MobileGestalt & MediaToolbox capabilities (640x1136 from N41AP)
-echo "[4/6] Installing iPhone SE (N69uAP / N69AP / iPhone8,4) capabilities..."
+#    plus the same aliases for the iPhone 6s (N71AP / N71mAP / iPhone8,1, experimental: its hardware files come
+#    from tools/port_rootfs_6s.py, run with the 6s's own iOS 10.2.1)
+echo "[4/6] Installing iPhone SE (N69uAP / N69AP / iPhone8,4) and iPhone 6s (N71AP / N71mAP / iPhone8,1) capabilities..."
 SB_APP="$ROOTFS/System/Library/CoreServices/SpringBoard.app"
-for name in N69uAP.plist N69AP.plist N69uDEV.plist N69DEV.plist iPhone8,4.plist iPhone.plist; do
+for name in N69uAP.plist N69AP.plist N69uDEV.plist N69DEV.plist iPhone8,4.plist iPhone.plist \
+            N71AP.plist N71mAP.plist N71DEV.plist N71mDEV.plist iPhone8,1.plist; do
     cp -f "$SB_APP/N41AP.plist" "$SB_APP/$name"
     chmod 0644 "$SB_APP/$name"
 done
@@ -558,7 +561,7 @@ if [ -d "$MT_FW/N41" ]; then
     rm -rf "$MT_FW/N69"
     mkdir -p "$MT_FW/N69"
     cp -R "$MT_FW/N41/"* "$MT_FW/N69/"
-    for name in N69u N66; do
+    for name in N69u N66 N71 N71m; do
         ln -sfn N69 "$MT_FW/$name"
     done
     # Disable HDR.videoprocessor and H4ISP Gyro/EIS video stabilization in N69 AVCaptureSession.plist
@@ -592,6 +595,8 @@ if [ -d "$AUDIO_TUNINGS/N41" ]; then
     mkdir -p "$AUDIO_TUNINGS/N69"
     cp -R "$AUDIO_TUNINGS/N41/"* "$AUDIO_TUNINGS/N69/"
     ln -sfn N69 "$AUDIO_TUNINGS/N69u"
+    ln -sfn N69 "$AUDIO_TUNINGS/N71"
+    ln -sfn N69 "$AUDIO_TUNINGS/N71m"
     # Boost AUNBandEQ GlobalGain (+9.0 dB pre-limiter) in N69 mic austrips so lower-sensitivity
     # iPhone SE MEMS mics reach iOS 10's -18 dBFS speech target alongside VirtualAudio +32 dB PGA.
     python3 - "$AUDIO_TUNINGS/N69/VAD" <<'PY'

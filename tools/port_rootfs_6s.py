@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+# Skeuse - iOS 6.1.4 on iPhone SE (1st gen, A9).
+# Copyright (C) 2026  KiwiOnGit
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""iPhone 6s (N71AP / N71mAP, iPhone8,1) hardware step for a staged Skeuse rootfs. Experimental, not yet booted.
+
+  tools/port_rootfs_6s.py --stage DIR --ios10 DIR [--owners owners.json] [--dry-run]
+
+Run after `overlay.py apply` (SkeuseManager does) or after prepare_se_rootfs.sh. --stage is the iOS 6.1.4 + Skeuse
+tree; --ios10 is the iPhone 6s's own iOS 10.2.1 system (058-67253-028.dmg of iPhone_4.7_10.2.1_14D27_Restore.ipsw),
+mounted or extracted. The overlay itself stays based on the SE's 10.2.1 (it checks every file it takes from there);
+this adds what differs on the 6s:
+
+  1. MobileGestalt / SpringBoard capabilities: N71AP, N71mAP, N71DEV, N71mDEV, iPhone8,1 = the SE's N69AP.plist
+     (itself N41AP, the iPhone 5). It has no screen size: that comes from the display, so no letterbox by itself.
+  2. MediaToolbox.framework and Library/Audio/Tunings: N71, N71m -> N69 (like N69u).
+  3. Multitouch: N71.mtprops from the 6s's 10.2.1, with DisablePowerForUILock=true (the SE's p31_touch sleep/wake fix).
+  4. Wi-Fi: the 6s's BCM4350 firmware (usr/share/firmware/wifi/C-4350__s-*) next to the SE's C-43452.
+  5. CoreLocation / CoreMotion / locationd: the board name the SE patch put in ("N69") becomes "N71" (both 6s boards).
+     Not needed to boot: skipped with a warning when the bytes are not the expected ones (or codesign is missing).
+
+Not done yet: Bluetooth (/etc/bluetool firmware + scripts are the SE's BCM43452), AOP firmware, camera, cellular.
+--owners: the owners.json overlay.py wrote; entries for every added file are put in it (root:wheel).
+"""
+import argparse
+import os
+import plistlib
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+SB = "System/Library/CoreServices/SpringBoard.app"
+MT = "System/Library/Frameworks/MediaToolbox.framework"
+TUN = "Library/Audio/Tunings"
+MTPROPS_SRC = "usr/share/firmware/multitouch/N71.mtprops"
+WIFI = "usr/share/firmware/wifi"
+DSC = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7s"
+LOCATIOND = "usr/libexec/locationd"
+CAPS = ("N71AP.plist", "N71mAP.plist", "N71DEV.plist", "N71mDEV.plist", "iPhone8,1.plist")
+# The sites patch_dyld_cache_16k.py / patch_locationd_n69.py set to "N69\0" (were the unused "N43\0").
+BOARD_SITES = [(DSC, 0x165CC5E, "CoreLocation CLPlatformInfo"), (DSC, 0x17770E1, "CoreMotion CLPlatformInfo"),
+               (LOCATIOND, 0x0038A07D, "locationd CLPlatformInfo")]
+N69, N71 = b"N69\0", b"N71\0"
+
+
+class Port:
+    def __init__(self, stage, ios10, owners_path, dry):
+        self.stage, self.ios10, self.dry = stage, ios10, dry
+        self.owners_path = owners_path
+        self.owners = json_load(owners_path) if owners_path else {}
+        self.warnings = []
+
+    def s(self, rel):
+        return os.path.join(self.stage, rel)
+
+    def say(self, msg):
+        print(("[dry-run] " if self.dry else "") + msg, flush=True)
+
+    def warn(self, msg):
+        self.warnings.append(msg)
+        print("WARNING: " + msg, flush=True)
+
+    def own(self, rel, mode, fmt):
+        self.owners[rel] = [0, 0, mode, fmt]
+
+    def mkdirs(self, rel):
+        parts = rel.split("/")
+        for i in range(1, len(parts) + 1):
+            d = "/".join(parts[:i])
+            if not os.path.isdir(self.s(d)):
+                if not self.dry:
+                    os.mkdir(self.s(d), 0o755)
+                self.own(d, 0o755, stat.S_IFDIR)
+
+    def copy(self, src, rel, mode=0o644):
+        if not self.dry:
+            if os.path.lexists(self.s(rel)):
+                os.remove(self.s(rel))
+            shutil.copyfile(src, self.s(rel))
+            os.chmod(self.s(rel), mode)
+        self.own(rel, mode, stat.S_IFREG)
+
+    def link(self, rel, target):
+        p = self.s(rel)
+        if os.path.islink(p) and os.readlink(p) == target:
+            self.own(rel, 0o755, stat.S_IFLNK)
+            return
+        if os.path.lexists(p):
+            sys.exit(f"{rel} exists and is not a link to {target}; refusing to replace it")
+        if not self.dry:
+            os.symlink(target, p)
+        self.own(rel, 0o755, stat.S_IFLNK)
+
+    # 1
+    def capabilities(self):
+        src = self.s(f"{SB}/N69AP.plist")
+        if not os.path.isfile(src):
+            sys.exit(f"missing {SB}/N69AP.plist: run this on a staged Skeuse rootfs")
+        plistlib.load(open(src, "rb"))   # must parse
+        for name in CAPS:
+            self.copy(src, f"{SB}/{name}")
+        # N41AP.plist carries no screen size: iOS 6 takes it from the display (750x1334 on the 6s, 640x1136 on the SE).
+        self.say(f"capabilities: {', '.join(CAPS)} <- N69AP.plist")
+
+    # 2
+    def aliases(self):
+        for base in (MT, TUN):
+            if not os.path.isdir(self.s(f"{base}/N69")):
+                sys.exit(f"missing {base}/N69: run this on a staged Skeuse rootfs")
+            for name in ("N71", "N71m"):
+                self.link(f"{base}/{name}", "N69")
+            self.say(f"aliases: {base}/N71, N71m -> N69")
+
+    # 3
+    def multitouch(self):
+        src = os.path.join(self.ios10, MTPROPS_SRC)
+        if not os.path.isfile(src):
+            sys.exit(f"missing {MTPROPS_SRC} in --ios10: is it the iPhone 6s's iOS 10.2.1?")
+        d = plistlib.load(open(src, "rb"))
+        n = 0
+        for v in d.values():
+            if isinstance(v, dict):
+                v["DisablePowerForUILock"] = True
+                n += 1
+        if not n:
+            sys.exit(f"{MTPROPS_SRC}: no touch controller entries")
+        self.mkdirs(os.path.dirname(MTPROPS_SRC))
+        if not self.dry:
+            with open(self.s(MTPROPS_SRC), "wb") as f:
+                plistlib.dump(d, f, fmt=plistlib.FMT_XML)
+            os.chmod(self.s(MTPROPS_SRC), 0o644)
+        self.own(MTPROPS_SRC, 0o644, stat.S_IFREG)
+        self.say(f"multitouch: N71.mtprops ({', '.join(sorted(k for k, v in d.items() if isinstance(v, dict)))}), "
+                 "DisablePowerForUILock=true")
+
+    # 4
+    def wifi(self):
+        src_root = os.path.join(self.ios10, WIFI)
+        chips = sorted(x for x in os.listdir(src_root) if x.startswith("C-4350"))
+        if not chips:
+            sys.exit(f"no C-4350* Wi-Fi firmware in --ios10/{WIFI}: is it the iPhone 6s's iOS 10.2.1?")
+        files = 0
+        for chip in chips:
+            for root, dirs, names in os.walk(os.path.join(src_root, chip)):
+                rel_dir = os.path.relpath(root, self.ios10)
+                self.mkdirs(rel_dir)
+                for nm in names:
+                    self.copy(os.path.join(root, nm), f"{rel_dir}/{nm}")
+                    files += 1
+        self.say(f"wifi: {', '.join(chips)} ({files} files)")
+
+    # 5
+    def board_names(self):
+        changed = set()
+        for rel, off, desc in BOARD_SITES:
+            p = self.s(rel)
+            if not os.path.isfile(p):
+                self.warn(f"{desc}: {rel} missing, skipped")
+                continue
+            with open(p, "rb") as f:
+                f.seek(off)
+                cur = f.read(4)
+            if cur == N71:
+                self.say(f"board name: {desc} already N71")
+                continue
+            if cur != N69:
+                self.warn(f"{desc}: unexpected bytes {cur.hex()} at 0x{off:x} in {rel} (want {N69.hex()}), skipped")
+                continue
+            if rel == LOCATIOND and not shutil.which("codesign"):
+                self.warn(f"{desc}: no codesign here to re-sign locationd, skipped (location stays unknown hardware)")
+                continue
+            if not self.dry:
+                with open(p, "r+b") as f:
+                    f.seek(off)
+                    f.write(N71)
+            changed.add(rel)
+            self.say(f"board name: {desc} N69 -> N71 at 0x{off:x}")
+        if LOCATIOND in changed and not self.dry:
+            resign(self.s(LOCATIOND))
+            self.say("board name: locationd re-signed ad hoc with its entitlements")
+
+    def run(self):
+        self.capabilities()
+        self.aliases()
+        self.multitouch()
+        self.wifi()
+        self.board_names()
+        if self.owners_path and not self.dry:
+            tmp = self.owners_path + ".tmp"
+            with open(tmp, "w") as f:
+                import json
+                json.dump(self.owners, f)
+            os.replace(tmp, self.owners_path)
+        print(f"iPhone 6s rootfs step done{' (dry run)' if self.dry else ''}, {len(self.warnings)} warning(s)", flush=True)
+
+
+def json_load(p):
+    import json
+    with open(p) as f:
+        return json.load(f)
+
+
+def resign(path):
+    """Same as patch_locationd_n69.py: ad-hoc signature that keeps the binary's entitlements."""
+    st = os.stat(path)
+    with tempfile.TemporaryDirectory() as td:
+        ent = os.path.join(td, "entitlements.plist")
+        out = subprocess.run(["codesign", "-d", "--entitlements", ":-", path], check=True, capture_output=True).stdout
+        open(ent, "wb").write(out)
+        tmp = os.path.join(td, os.path.basename(path))
+        shutil.copyfile(path, tmp)
+        subprocess.run(["codesign", "-f", "-s", "-", "--identifier", "com.apple." + os.path.basename(path),
+                        "--entitlements", ent, tmp], check=True, capture_output=True)
+        shutil.copyfile(tmp, path)
+    os.chmod(path, st.st_mode)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--stage", required=True, help="staged iOS 6.1.4 + Skeuse rootfs")
+    ap.add_argument("--ios10", required=True, help="the iPhone 6s's iOS 10.2.1 system, mounted or extracted")
+    ap.add_argument("--owners", help="owners.json from overlay.py apply; added files are recorded in it")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    for d in (a.stage, a.ios10):
+        if not os.path.isdir(os.path.join(d, "System")):
+            sys.exit(f"{d}: not a root filesystem")
+    Port(a.stage, a.ios10, a.owners, a.dry_run).run()
+
+
+if __name__ == "__main__":
+    main()
