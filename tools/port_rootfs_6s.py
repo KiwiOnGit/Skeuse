@@ -45,6 +45,9 @@ import sys
 import tempfile
 
 SB = "System/Library/CoreServices/SpringBoard.app"
+DL = "Library/MobileSubstrate/DynamicLibraries"   # 6s full-screen Substrate tweak lives here
+FS_DYLIB = "SkeuseFullScreen.dylib"
+FS_PLIST = "SkeuseFullScreen.plist"
 MT = "System/Library/Frameworks/MediaToolbox.framework"
 TUN = "Library/Audio/Tunings"
 MTPROPS_SRC = "usr/share/firmware/multitouch/N71.mtprops"
@@ -194,12 +197,41 @@ class Port:
             resign(self.s(LOCATIOND))
             self.say("board name: locationd re-signed ad hoc with its entitlements")
 
+    # 6
+    def fullscreen(self):
+        """Install the full-screen Substrate tweak so apps use the whole 6s panel (375x667pt) instead of the
+        640x960 letterbox. 6s-only: the dylib hard-codes the panel size, so it is installed here and never on
+        the SE. A stand-alone tweak, not a libSkeuSECompat module -- libSkeuSECompat's injection does not reach
+        SpringBoard-launched apps (verified on-device); Substrate's com.apple.UIKit filter does. See
+        tools/skeuse_fullscreen.c and docs/sep_live_boot_6s.md."""
+        tools = os.path.dirname(os.path.abspath(__file__))
+        src_dir = os.path.join(os.path.dirname(tools), "deploy", "fullscreen")
+        dylib, plist = os.path.join(src_dir, FS_DYLIB), os.path.join(src_dir, FS_PLIST)
+        if not (os.path.isfile(dylib) and os.path.isfile(plist)):
+            builder = os.path.join(tools, "build_fullscreen.sh")
+            if self.dry or not shutil.which("xcrun") or not os.path.isfile(builder):
+                self.warn(f"full-screen tweak not built (run tools/build_fullscreen.sh on a Mac); skipped")
+                return
+            try:
+                subprocess.run(["bash", builder], check=True, capture_output=True)
+            except subprocess.CalledProcessError as e:
+                self.warn("tools/build_fullscreen.sh failed: " + (e.stderr or b"").decode(errors="replace")[-200:])
+                return
+            if not (os.path.isfile(dylib) and os.path.isfile(plist)):
+                self.warn("full-screen tweak still missing after build; skipped")
+                return
+        self.mkdirs(DL)
+        self.copy(dylib, f"{DL}/{FS_DYLIB}", 0o755)
+        self.copy(plist, f"{DL}/{FS_PLIST}", 0o644)
+        self.say(f"full-screen: {FS_DYLIB} + {FS_PLIST} -> {DL} (iPhone 6s only)")
+
     def run(self):
         self.capabilities()
         self.aliases()
         self.multitouch()
         self.wifi()
         self.board_names()
+        self.fullscreen()
         if self.owners_path and not self.dry:
             tmp = self.owners_path + ".tmp"
             with open(tmp, "w") as f:

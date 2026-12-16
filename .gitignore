@@ -8,6 +8,7 @@ tools/ondevice/bearssl/build/
 
 # Extracted Apple binaries, firmware, kernelcaches, DeviceTrees, user payloads
 deploy/se_hardware/
+deploy/fullscreen/
 deploy/user_payload/
 deploy/*.raw
 deploy/imessage/usr/

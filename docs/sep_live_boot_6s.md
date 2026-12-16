@@ -82,13 +82,129 @@ size comes purely from the display; on the SE the panel physically is 1136 so it
 Why a real 1136 framebuffer is not the route: the 6s has no UI display scaler (unlike 6 Plus), and the
 panel timing is fixed 1334, so iBoot/DeviceTree can't present a 1136 framebuffer letterboxed in hardware.
 
-Only viable software route to 640x1136: make UIKit choose the 568pt app canvas; the window server then
-letterboxes 640x1136 into the native 1334 frame (same path that already letterboxes the 960 canvas).
-That means forcing iOS 6's 4"-mode gate. Open question that decides feasibility: does iOS 6 derive the
-app screen size from MobileGestalt (then spoofable by extending libSkeuSECompat's MGCopyAnswer hook with
-main-screen-height=1136/width=640/scale=2/class, which only spoofs ProductType+HWModelStr today) or from
-GraphicsServices/the framebuffer directly (then per-process spoofing cannot change it). Needs: confirm
-the gate, extend+rebuild the armv7s/iOS6 libSkeuSECompat (xcrun can target armv7s-ios6 here, link
-untested), inject into apps, retest. Build-and-test cycle, uncertain payoff.
+### Mechanism RESOLVED (2026-12-16, live-device probe)
+Built a tiny armv7s/iOS6 constructor dylib (dlopen libMobileGestalt + GraphicsServices, dlsym the
+getters) and ran it on-device via DYLD_INSERT_LIBRARIES. Gotchas for future probes: binaries must sit on
+the **root volume** (/private/var/tmp is noexec -> mmap EPERM on __TEXT), link against tools/compat_tbd
+(SDK libSystem.tbd has no armv7s slice), and build with -fno-builtin (else printf->puts, not in stubs).
+Live results:
+- `GSMainScreenSize()` = **750 x 1334** (GraphicsServices reports the true framebuffer).
+- MobileGestalt `main-screen-height` / `-width` / `-class` = **null**; only `main-screen-scale`=2 and
+  `ProductType`=iPhone8,1 resolve.
 
-Current practical state: fully usable — native SpringBoard + 640x960 letterboxed apps.
+So the MG route is a DEAD END: the keys are null and nothing reads them for layout; the author's own note
+(port_rootfs_6s.py:117) says iOS 6 takes the screen size from the display. skeuse_mghelper10 is the stock
+iOS 10 MobileGestaltHelper binary, not an editable source. The real lever is **GSMainScreenSize** (read by
+UIKit *inside the dyld shared cache*): it returns 667pt, iOS 6's 4"-gate doesn't recognize 667 as a known
+4" height, so every app (even 568h-capable) falls to the 480pt/640x960 canvas.
+
+Why per-app injection can't fix it: UIKit's GSMainScreenSize call is intra-shared-cache (direct branch, no
+stub), so model5-style symbol rebinding of the app/standalone binary cannot catch it. backboardd does NOT
+import GSMainScreenSize (it drives the compositor via IOMobileFramebufferOpen + CADisplay = the physical
+1334); SpringBoard DOES import GSMainScreenSize/GSMainScreenPointSize + the kGSMainScreen* keys.
+
+Only clean route to 640x1136: **patch GSMainScreenSize in the dyld shared cache to report 640x1136.**
+Because backboardd's compositor stays on the physical 1334 (it uses IOMFB/CADisplay, not GSMainScreenSize),
+the panel still fills correctly and composites each UI surface centered with black bars -> apps become
+640x1136 letterboxed (99px top/bottom, 55px sides). TRADEOFF: this is global, so SpringBoard's UIKit also
+goes 1136 (home screen letterboxed too). Possible mitigation to preserve the native home: additionally
+inject a SpringBoard-only shim that rebinds SpringBoard's own GSMainScreenSize import back to 1334 (may be
+partial, since UIKit-in-cache inside SpringBoard would still see the patched 1136). Needs: locate+patch
+GSMainScreenSize in the armv7s cache, re-deploy (cs_enforcement_disable lets a modified cache load),
+on-device retest + bbox measure. Reboot-recoverable if the UI breaks.
+
+### Cache patch APPLIED (2026-12-16) — awaiting reboot to test
+Patched GraphicsServices in the armv7s dyld shared cache (device + the identical iPhone5 restore cache)
+to report 640x1136. Both getters return their CGSize via an sret pointer in r0 (confirmed by disasm;
+clang armv7s-ios6 uses sret for a 2-float struct return, not s0/s1 HFA). Two code patches, 22 bytes each,
+each rewriting the function entry to a leaf that stores the constants and `bx lr`:
+
+- helper@vm 0x34c97c88 (fileoff 0x4c97c88), tail-called by GSMainScreenSize -> store {640.0, 1136.0}:
+  orig `90b5044647f2a610c0f2685001af784490ed0b0ab5ee`
+  new  `40f20001c4f22041016040f20001c4f28e4141607047`
+  (movw/movt r1=0x44200000=640f; str [r0]; movw/movt r1=0x448E0000=1136f; str [r0,#4]; bx lr)
+- GSMainScreenPointSize@vm 0x34c97dfc (fileoff 0x4c97dfc) -> store {320.0, 568.0}:
+  orig `b0b547f232050446c0f2685502af7d4495ed0b0ab5ee`
+  new  `40f20001c4f2a031016040f20001c4f20e4141607047`
+
+Left alone: GSMainScreenScaleFactor (=2.0, correct), Orientation, and the runtime-populated dims global
+(lazyinit still runs via the ScaleFactor/PointSize init check, so scale is set). backboardd is untouched
+and still drives the compositor off IOMobileFramebuffer/CADisplay = physical 1334, so surfaces composite
+centered with black bars. Expected after reboot: apps (and SpringBoard) render 640x1136, letterboxed
+99px top/bottom + 55px sides in the 750x1334 panel.
+
+Must reboot (tethered) to load: the dyld shared region is built once at boot and shared physical pages
+persist, so a respring will NOT pick up the on-disk change. Revert = write the orig bytes back at the two
+fileoffsets (backups in scratchpad backup/*.bin). SSH survives even if the UI doesn't (sshd doesn't use
+GraphicsServices), so a bad patch is recoverable: revert + reboot. Tooling: dyld2.py (cache parser),
+mkpatch.py (patch builder+verifier) in the scratchpad.
+
+Prior state (pre-patch): fully usable — native SpringBoard + 640x960 letterboxed apps.
+
+### GSMainScreenSize patch was the WRONG layer (2026-12-16, tested live)
+Applied the patch, tethered-rebooted. GraphicsServices did NOT crash; the UI came up and both home
+screen and apps rendered at 1136. BUT two bugs proved the approach wrong:
+- Home + apps letterboxed to 1136, but the 99px top/bottom bars showed flashing garbage (not cleared).
+- Touch was offset / didn't line up with the UI.
+Cause: changing GSMainScreenSize told the WHOLE system the screen is 320x568pt, but the panel AND the
+touch digitizer are still 375x667pt. UIKit then draws a 568pt surface believing it's the full screen, so
+it applies NO letterbox transform (bars uncleared) and interprets 667pt touch events in 568pt space
+(offset). The pre-patch 960 letterbox works precisely because UIKit KNOWS the real screen is 667pt and
+does a proper letterbox of a 480pt app into it (black bars + touch transform handled by UIKit/WindowServer).
+Reverted the cache (originals restored on disk; next boot = stock 960 state).
+
+Correct target: keep the real screen = 667pt (GSMainScreenSize untouched) and make UIKit pick a 568pt
+APP CANVAS instead of 480pt. Then UIKit letterboxes 1136 the same proven way it letterboxes 960 today ->
+black bars + working touch for free, and the native home screen is preserved. Next: locate UIKit's
+canonical-canvas / "is 4-inch" gate in the cache (the 480-vs-568 decision) and patch that, NOT the screen
+size. Open: does that gate key off GSMainScreenSize height, MobileGestalt main-screen-class/height, or a
+Default-568h launch-image capability — determines the minimal patch.
+
+## RESOLVED: full-screen via per-app UIScreen swizzle (2026-12-16)
+
+The 1136-letterbox idea above was dropped. The user chose full-screen ("use as much screen as
+possible"), not a 568pt-canvas letterbox. iOS 6 has no "568pt app letterboxed into a 667pt screen"
+code path at all, so there is no canonical-canvas gate to patch; and forcing the screen to report 568pt
+(the GSMainScreenSize cache patch) was tested and reverted — it garbled the compositor (uncleared bars)
+and offset touch, because the panel and digitizer stay 375x667pt.
+
+What works (verified on real hardware): a per-process ObjC method swizzle, installed in a constructor
+before UIApplicationMain, of `-[UIScreen bounds]` -> {0,0,375,667} and `-[UIScreen applicationFrame]` ->
+{0,20,375,647}. The window is then created genuinely full-screen, so UIKit applies no letterbox
+transform and touch is correct (the real screen size is never changed). ObjC swizzling — not symbol
+rebinding like skeuse_model5 — is required because UIKit's own `-[UIScreen bounds]` calls live inside the
+dyld shared cache, and rebinding cannot catch intra-cache calls; a swizzled IMP is dispatched for all
+callers. ABI note: on armv7s a CGRect return is sret (hidden pointer in r0, `vst1.32 {d16,d17},[r0]`),
+not an s0-s3 HFA. Native SpringBoard is preserved automatically (its UIScreen bounds are already 375x667,
+so the swizzle is a no-op there).
+
+First proven on-device as a stand-alone CydiaSubstrate tweak
+(`/Library/MobileSubstrate/DynamicLibraries/SkeuseFullScreen.dylib`, filter Bundles = com.apple.UIKit):
+full-screen apps, native home preserved, correct touch, across a cold tethered boot (auto-loaded into
+~12 apps).
+
+Baked into the build as a stand-alone Substrate tweak: source `tools/skeuse_fullscreen.c` -> built by
+`tools/build_fullscreen.sh` into `deploy/fullscreen/SkeuseFullScreen.{dylib,plist}` -> installed into the
+rootfs by `tools/port_rootfs_6s.py` (new `fullscreen()` step) at `/Library/MobileSubstrate/DynamicLibraries/`.
+6s-only: the dylib hard-codes 375x667pt, so `port_rootfs_6s.py` (the 6s hardware step) is the only installer
+and it never ships on the SE. Off switch: `/private/var/tmp/skeuse_no_fullscreen`; log:
+`/private/var/tmp/skeuse_fullscreen.log`. **Verified** 2026-12-16 from a clean tethered cold boot with this
+built tweak live: Settings and Stocks render full-screen on a real tap; the log shows it auto-loading into
+SpringBoard (no-op), MobilePhone, MobileMail and UIKit daemons.
+
+DO NOT fold this into libSkeuSECompat. That was tried and VERIFIED NOT TO WORK: libSkeuSECompat is injected
+by `com.skeuse.substrate.plist`'s global `launchctl setenv DYLD_INSERT_LIBRARIES` plus a few apps'
+`LSEnvironment`, which reaches daemons and a couple of named apps but NOT the apps SpringBoard launches
+(Settings/Compass/Stocks got no module constructor at all). Substrate's own `com.apple.UIKit` bundle filter
+injects every UIKit app, which is why the stand-alone tweak reaches them and a libSkeuSECompat module does
+not. Also rejected: a MobileGestalt ProductType device gate inside the tweak -- `MGCopyAnswer` returns no
+ProductType inside sandboxed apps, so the gate silently skipped full-screen for exactly those apps while
+passing in unsandboxed CLI tools (`uiopen`); the 6s-only install is the guard instead. (Testing gotcha:
+apps launched over SSH via `uiopen`/`sbdidlaunch` do NOT take SpringBoard's env/tweak path, so their log
+absence is a test artifact -- only a real home-screen tap reproduces the launch faithfully.)
+
+Blacklist (kept letterboxed): Calculator, MobileNotes. These are broken by a separate pre-existing base
+port bug — confirmed broken from a clean cold boot with the hook fully disabled and with them blacklisted
+— not by the display work. Compass and Cydia function but don't expand (their own fixed layouts); that is
+cosmetic, not a crash. Separate follow-ups, not part of the display task: Calculator/Notes rendering, and
+the back camera being upside-down (needs 180deg rotation).
