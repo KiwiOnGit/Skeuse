@@ -75,27 +75,43 @@ typedef void *id; typedef void *SEL; typedef void *Class; typedef void *Method; 
 #define FS_H         667.0f
 #define FS_STATUSBAR 20.0f
 
-/* 4" (iPhone 5 / 568pt) dimensions, for apps that ship only -568h art (see kFourInch). */
-#define FOUR_W       320.0f
-#define FOUR_H       568.0f
-
 #define OFF_PATH "/private/var/tmp/skeuse_no_fullscreen"
 #define LOG_PATH "/private/var/tmp/skeuse_fullscreen.log"
 
-/* Apps whose fixed layout breaks when forced full-screen: keep them letterboxed. */
-static const char *kBlacklist[] = { "/MobileNotes.app/", 0 };
+/* Apps whose fixed layout breaks when forced full-screen: keep them letterboxed.
+ * (Currently empty -- the former entries, Calculator and MobileNotes, are handled by the
+ * 4" table below; the mechanism is kept for any future app that needs plain letterboxing.) */
+static const char *kBlacklist[] = { 0 };
 
-/* iPhone-5-era 4" apps: their UI is laid out for a 568pt screen and they ship ONLY -568h
- * art (no base @2x), loaded via UIKit's _deviceSpecificImageNamed:, which appends -568h
- * only when the screen is 568pt tall. The 6s panel is 667pt and these apps are not in the
- * generic full-screen set, so they fell back to the 480pt letterbox -- UIKit then never
- * appended -568h, every image came back nil, and only the display label drew (Calculator's
- * "giant 0"). Reporting a 568pt screen to just these processes makes UIKit append -568h, so
- * their native art loads and lays out exactly as designed, rendering as a faithful iPhone 5
- * app in a 320x568pt window on the 6s. Per-process UIScreen swizzle only -- the compositor
- * and framebuffer are untouched, unlike the global 568pt force that garbled both (reverted;
- * see docs/sep_live_boot_6s.md). */
-static const char *kFourInch[] = { "/Calculator.app/", 0 };
+/* iPhone-5-era 4" apps: their UI is laid out for a 568pt screen and they load art via UIKit's
+ * _deviceSpecificImageNamed:, which appends -568h only when the screen is 568pt tall. Key art
+ * they need ships ONLY as -568h@2x (Calculator's whole keypad; MobileNotes' LS* lined-paper
+ * backgrounds). The 6s panel is 667pt and these apps are not in the generic full-screen set, so
+ * they fell back to the 480pt letterbox -- UIKit then never appended -568h and those lookups
+ * returned nil. Calculator drew only its display label ("giant 0"); MobileNotes was worse --
+ * NotesBackgroundView._imageForStyle asserts ret != nil, so the nil image aborted the app on
+ * launch (crash to home). Reporting a 568pt-tall screen to just these processes makes UIKit
+ * append -568h, so the native art loads and the app lays out as a 4" app. Per-process UIScreen
+ * swizzle only -- the compositor and framebuffer are untouched, unlike the global 568pt force
+ * that garbled both (reverted; see docs/sep_live_boot_6s.md).
+ *
+ * Width is per-app. Calculator uses the true iPhone-5 320pt: its keypad art is pixel-exact and the
+ * centred 320pt window looks right (no keyboard). MobileNotes uses the full 375pt panel width so it
+ * fills the screen like every other app (the whole point of this port is full-screen over letterbox);
+ * a 320pt Notes window renders pixel-perfect but is letterboxed with black margins all round, which
+ * looks worse everywhere than 375pt's one blemish -- a black gap behind the + in the list title bar,
+ * since Notes hardcodes its list content to 320pt wide. (The keyboard sits a little left of centre in
+ * either width; full-width was chosen for the look, not to fix that.) Height stays 568 so the apps'
+ * -568h art resolves. */
+typedef struct { const char *needle; float w, h; } FourInch;
+static const FourInch kFourInch[] = {
+    { "/Calculator.app/",  320.0f, 568.0f },
+    { "/MobileNotes.app/", 375.0f, 568.0f },
+    { 0, 0, 0 }
+};
+
+/* Dimensions this process reports; default to the full 6s panel, overridden for 4" apps. */
+static float g_w = FS_W, g_h = FS_H;
 
 static void logln(const char *msg, const char *exe) {
     int fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0644);
@@ -106,17 +122,11 @@ static void logln(const char *msg, const char *exe) {
     close(fd);
 }
 
-static Rect full_bounds(id self, SEL _cmd) {
-    (void)self; (void)_cmd; Rect r = { 0, 0, FS_W, FS_H }; return r;
+static Rect sw_bounds(id self, SEL _cmd) {
+    (void)self; (void)_cmd; Rect r = { 0, 0, g_w, g_h }; return r;
 }
-static Rect full_appframe(id self, SEL _cmd) {
-    (void)self; (void)_cmd; Rect r = { 0, FS_STATUSBAR, FS_W, FS_H - FS_STATUSBAR }; return r;
-}
-static Rect four_bounds(id self, SEL _cmd) {
-    (void)self; (void)_cmd; Rect r = { 0, 0, FOUR_W, FOUR_H }; return r;
-}
-static Rect four_appframe(id self, SEL _cmd) {
-    (void)self; (void)_cmd; Rect r = { 0, FS_STATUSBAR, FOUR_W, FOUR_H - FS_STATUSBAR }; return r;
+static Rect sw_appframe(id self, SEL _cmd) {
+    (void)self; (void)_cmd; Rect r = { 0, FS_STATUSBAR, g_w, g_h - FS_STATUSBAR }; return r;
 }
 
 __attribute__((constructor))
@@ -129,10 +139,10 @@ static void skeuse_fullscreen_init(void) {
     if (exe) for (int i = 0; kBlacklist[i]; i++)
         if (strstr(exe, kBlacklist[i])) { logln("skip (blacklist)", exe); return; }
 
-    /* 4" (568pt) apps get the iPhone-5 screen; everyone else gets the real 667pt panel. */
+    /* 4" (568pt) apps get the iPhone-5 screen (per-app width); everyone else the real 667pt panel. */
     int fourinch = 0;
-    if (exe) for (int i = 0; kFourInch[i]; i++)
-        if (strstr(exe, kFourInch[i])) { fourinch = 1; break; }
+    if (exe) for (int i = 0; kFourInch[i].needle; i++)
+        if (strstr(exe, kFourInch[i].needle)) { g_w = kFourInch[i].w; g_h = kFourInch[i].h; fourinch = 1; break; }
 
     void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_NOW);
     Class  (*getClass)(const char *)    = (Class (*)(const char *))dlsym(objc, "objc_getClass");
@@ -145,8 +155,8 @@ static void skeuse_fullscreen_init(void) {
     if (!UIScreen) return;   /* not a UIKit process: silent no-op */
 
     Method mB = classGetInst(UIScreen, selReg("bounds"));
-    if (mB) methodSetImp(mB, fourinch ? (IMP)four_bounds : (IMP)full_bounds);
+    if (mB) methodSetImp(mB, (IMP)sw_bounds);
     Method mA = classGetInst(UIScreen, selReg("applicationFrame"));
-    if (mA) methodSetImp(mA, fourinch ? (IMP)four_appframe : (IMP)full_appframe);
+    if (mA) methodSetImp(mA, (IMP)sw_appframe);
     logln(fourinch ? "installed 4\" (568pt)" : "installed full-screen", exe);
 }

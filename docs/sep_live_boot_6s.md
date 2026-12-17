@@ -203,12 +203,10 @@ passing in unsandboxed CLI tools (`uiopen`); the 6s-only install is the guard in
 apps launched over SSH via `uiopen`/`sbdidlaunch` do NOT take SpringBoard's env/tweak path, so their log
 absence is a test artifact -- only a real home-screen tap reproduces the launch faithfully.)
 
-Blacklist (kept letterboxed): MobileNotes. Calculator was here too but is now RESOLVED via a 4" shim
-(see below). MobileNotes is broken by a separate pre-existing base port bug — confirmed broken from a
-clean cold boot with the hook fully disabled and with it blacklisted — not by the display work. Compass
-and Cydia function but don't expand (their own fixed layouts); that is cosmetic, not a crash. Separate
-follow-ups, not part of the display task: MobileNotes rendering, and the back camera being upside-down
-(RESOLVED -- see below).
+Blacklist (kept letterboxed): empty now. Calculator and MobileNotes were both here but are RESOLVED via
+the 4" (568pt) shim (see below); the blacklist mechanism is kept for any future app that needs plain
+letterboxing. Compass and Cydia function but don't expand (their own fixed layouts); that is cosmetic,
+not a crash. The back camera being upside-down is also RESOLVED (see below).
 
 ## RESOLVED: back camera upside-down via per-device rear rotate180 (2026-12-16)
 
@@ -260,11 +258,38 @@ appends `-568h`, the native art loads, AND the layout code positions the keypad 
 geometry the art was cut for. (c) is the faithful fix: Calculator renders as a pixel-perfect iPhone 5
 Calculator in a 320x568pt window, centred/letterboxed on the 6s panel.
 
-Implementation: `tools/skeuse_fullscreen.c` gains a `kFourInch` list (Calculator) parallel to the
-blacklist. Those processes get `-[UIScreen bounds]`/`applicationFrame` swizzled to 320x568 (`FOUR_W`/
-`FOUR_H`) instead of the generic 375x667; everyone else is unchanged. This is a per-process UIScreen
-swizzle only -- the compositor and framebuffer are untouched -- unlike the global `GSMainScreenSize`
-568pt force that garbled the compositor and offset touch (reverted). Verified live on the 6s from a real
-home-screen launch: full keypad + display render correctly, no compositor garble, and touch maps to the
-buttons (7 x 8 = 56 confirmed by the user). Off switch and install path are unchanged (6s-only via
-`port_rootfs_6s.py`). MobileNotes stays blacklisted (a different base-port bug).
+Implementation: `tools/skeuse_fullscreen.c` gains a `kFourInch` table (app path -> width,height)
+parallel to the blacklist. A matched process gets `-[UIScreen bounds]`/`applicationFrame` swizzled to
+that size (Calculator 320x568) instead of the generic 375x667; everyone else is unchanged. This is a
+per-process UIScreen swizzle only -- the compositor and framebuffer are untouched -- unlike the global
+`GSMainScreenSize` 568pt force that garbled the compositor and offset touch (reverted). Verified live on
+the 6s from a real home-screen launch: full keypad + display render correctly, no compositor garble, and
+touch maps to the buttons (7 x 8 = 56 confirmed by the user). Off switch and install path are unchanged
+(6s-only via `port_rootfs_6s.py`).
+
+## RESOLVED: MobileNotes crash-to-home via the same 4" (568pt) shim (2026-12-17)
+
+MobileNotes crashed straight back to the home screen on launch. ReportCrash is itself broken on this port
+(its own crash reports are the newest thing in /Library/Logs/CrashReporter, and app crashes leave no
+report), so the reason was captured with a throwaway Notes-only Substrate tweak that set an
+NSSetUncaughtExceptionHandler + signal handlers and redirected the app's stderr to a log. It was not an
+ObjC exception but a C assert:
+
+    Assertion failed: (ret != nil), function _imageForStyle,
+    file /SourceCache/MobileNotes/MobileNotes-511/NotesBackgroundView.m, line 31
+
+Same -568h family as Compass/Calculator. NotesBackgroundView loads its art via `_deviceSpecificImageNamed:`
+and the list-style `LS*` backgrounds (LSbody, LSedgeTop, LSgrad*, LStop bar, LSSearchBar) ship ONLY as
+`-568h@2x`. Blacklisted -> 480pt letterbox -> UIKit never appended `-568h` -> the lookup returned nil ->
+`_imageForStyle` asserts `ret != nil` -> abort. (Unlike Calculator, which just drew blank, Notes hard-asserts.)
+
+Fix: move MobileNotes from the blacklist into the `kFourInch` table at 375x568. UIKit then appends `-568h`,
+the art resolves, the assert passes, and Notes renders. Verified live: list, "No Notes", opening/typing/
+saving a note all work. Width choice (shipped 375pt): 375pt (full panel width) makes Notes fill the screen
+like every other app -- in keeping with this port's full-screen-over-letterbox goal -- at the cost of a
+black gap behind the list's + button, because Notes hardcodes its list content to 320pt wide. 320pt was
+tried: it renders pixel-perfect with a complete title bar but is letterboxed with black margins all round,
+which the user judged worse than the single + gap. The on-screen keyboard sits a little left of centre in
+either width; full-width was chosen for the look, not to fix that. Flipping back to 320pt is a one-line
+change to the `kFourInch` table. A user-selectable display app / .deb was considered and set aside (no
+PreferenceLoader on the port; a from-scratch GUI app was disproportionate).
