@@ -1590,8 +1590,16 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
             isp_send_cmd(dev->conn, &c300, sizeof(c300), "EnableAWB");
         }
         if (st->channel == 0) {
+            /* Rear-camera AF. The arm64 iOS 10 H6ISP.mediacapture enables PDAF "focus
+             * pixels" (op 0x8410) BEFORE continuous AF (op 0x840f) in its stream-start.
+             * The N71 rear module focuses by phase detection, so without focus pixels the
+             * ISP has no phase-detect input and continuous AF never drives the VCM lens
+             * (it returns success but the lens stays put). Enable focus pixels first. */
+            struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; uint8_t en; uint8_t pad2[3]; }
+                c8410 = {0, 0x8410, 0, st->channel, 1, {0, 0, 0}};
+            isp_send_cmd(dev->conn, &c8410, sizeof(c8410), "EnableFocusPixels");
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; uint8_t en, mode; uint16_t pad2; }
-                c840f = {0, 0x840f, 0, 0, 1, 0, 0};
+                c840f = {0, 0x840f, 0, st->channel, 1, 0, 0};
             isp_send_cmd(dev->conn, &c840f, sizeof(c840f), "EnableCAF");
         }
     }
@@ -1984,14 +1992,25 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
     }
 
     if (key_eq(key, p_kFigCaptureStreamProperty_AutoFocusNow)) {
+        /* The iOS 6 Camera app sets AutoFocusNow every preview frame (~25/s) as its
+         * continuous-AF request. Continuous AF (op 0x840f) alone does not drive the lens on
+         * this port, so a one-shot scan (op 0x0407) is what actually focuses -- but running
+         * it on every poke makes the lens re-scan ~25x/s and never settle (hunting). Throttle
+         * it to at most once per ~1.1 s: the lens scans, locks on the focus pixels, and holds
+         * between scans, refocusing periodically as the scene changes. */
         if (st->channel == 0 && st->dev) {
-            pthread_mutex_lock(&st->dev->isp_lock);
-            if (st->dev->isp_opened && st->dev->conn && st->running) {
-                struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; uint8_t en, mode; uint16_t pad2; }
-                    c840f = {0, 0x840f, 0, 0, 1, 0, 0};
-                isp_send_cmd(st->dev->conn, &c840f, sizeof(c840f), "AutoFocusNow(CAF)");
+            static int64_t s_last_af_ns = 0;
+            int64_t now_ns = p_FigHostTimeToNanoseconds(mach_absolute_time());
+            if (s_last_af_ns == 0 || (now_ns - s_last_af_ns) >= 1100000000LL) {
+                pthread_mutex_lock(&st->dev->isp_lock);
+                if (st->dev->isp_opened && st->dev->conn && st->running) {
+                    struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
+                        c0407 = {0, 0x0407, 0, st->channel};
+                    isp_send_cmd(st->dev->conn, &c0407, sizeof(c0407), "AutoFocusNow(one-shot,throttled)");
+                    s_last_af_ns = now_ns;
+                }
+                pthread_mutex_unlock(&st->dev->isp_lock);
             }
-            pthread_mutex_unlock(&st->dev->isp_lock);
         }
         if (p_kFigCaptureStreamNotification_AFOperationCompleted) {
             p_CMNotificationCenterPostNotification(
