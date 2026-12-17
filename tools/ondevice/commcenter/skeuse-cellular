@@ -1,0 +1,88 @@
+#!/bin/sh
+# Skeuse - iOS 6.1.4 on iPhone SE (1st gen, A9).
+# Copyright (C) 2026  KiwiOnGit
+# Co-authored (this file): Pavel Bibichenko
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 2 of the License, or
+# (at your option) any later version.
+
+# Configure the next boot only. Run after the final Setup/activation step.
+set -eu
+PATH=/bin:/usr/bin:/sbin:/usr/sbin
+export PATH
+jobs=/System/Library/LaunchDaemons
+lite=$jobs/com.apple.CommCenterLite.plist
+job=$jobs/com.skeuse.commcenter10.plist
+saved=/.skeuse_backup/CommCenterLite.before-cc10
+start=/usr/libexec/skeuse_ccstart.plist
+src=/usr/share/skeuse/cellular
+dst=/Library/MobileSubstrate/DynamicLibraries
+files="SkeuseCTShared.dylib SkeuseCTShared.plist SkeuseCTSignal.dylib SkeuseCTSignal.plist"
+
+fail() { echo "$*" >&2; exit 1; }
+exists() { [ -e "$1" ] || [ -L "$1" ]; }
+owned() { [ -L "$dst/$1" ] && [ "$(readlink "$dst/$1")" = "$src/$1" ]; }
+unlink_extensions() {
+    for file in $files; do
+        if owned "$file"; then rm "$dst/$file"; fi
+    done
+}
+
+case "${1:-}" in
+    enable|disable|status) ;;
+    *) fail "Usage: skeuse-cellular enable|disable|status" ;;
+esac
+[ "$(id -u)" = 0 ] || fail "Run as root"
+lock=/var/run/skeuse-cellular.lock
+mkdir "$lock" || fail "Cellular configuration is busy"
+trap 'rmdir "$lock"' EXIT
+if [ -f "$lite" ] && ! exists "$job" && ! exists "$saved"; then
+    state=disabled
+elif [ -f "$saved" ] && ! exists "$lite" && cmp -s "$job" "$start"; then
+    state=enabled
+else
+    fail "Unexpected CommCenter configuration. Check the launch jobs and backup."
+fi
+case "$1:$state" in
+    status:*|enable:enabled|disable:disabled) echo "$state"; exit 0 ;;
+esac
+
+if [ "$1" = enable ]; then
+    for tool in skeuse_ccwait skeuse_cc_launch skeuse_commcenter10 skeuse_ccstart.sh; do
+        [ -x "/usr/libexec/$tool" ] || fail "Missing $tool"
+    done
+    [ -s "$start" ] && [ -s /usr/libexec/skeuse_cc_service.plist ] || fail "Missing launch job"
+    ! exists "$jobs/com.skeuse.securityd10.plist" || fail "Incompatible securityd10 job"
+    for file in $files; do
+        [ -s "$src/$file" ] || fail "Missing $file"
+        if exists "$dst/$file" && ! owned "$file"; then fail "Existing $file"; fi
+    done
+    mkdir -p "$dst"
+    cp -p "$start" "$jobs/.skeuse-ccstart.tmp"
+    rollback() {
+        if [ -f "$saved" ] && ! exists "$lite"; then mv "$saved" "$lite"; fi
+        rm -f "$jobs/.skeuse-ccstart.tmp"
+        unlink_extensions
+        rmdir "$lock"
+    }
+    trap rollback EXIT
+    for file in $files; do
+        owned "$file" || ln -s "$src/$file" "$dst/$file"
+    done
+    mv "$lite" "$saved"
+    mv "$jobs/.skeuse-ccstart.tmp" "$job"
+    trap 'rmdir "$lock"' EXIT
+    echo enabled
+else
+    mv "$job" "$jobs/.skeuse-ccstart.tmp"
+    if ! mv "$saved" "$lite"; then
+        mv "$jobs/.skeuse-ccstart.tmp" "$job"
+        fail "Could not restore CommCenterLite"
+    fi
+    rm "$jobs/.skeuse-ccstart.tmp"
+    unlink_extensions
+    echo disabled
+fi
+sync
