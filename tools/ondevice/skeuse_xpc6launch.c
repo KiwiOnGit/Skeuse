@@ -297,7 +297,8 @@ int main(int argc, char **argv) {
     mkdir("/private/var/skeuse/containers", 0777);
     chmod("/private/var/skeuse/containers", 0777);
     if (argc < 2) return 64;
-    is_commcenter = !strcmp(argv[1], "/usr/libexec/skeuse_commcenter10");
+    is_commcenter = !strcmp(argv[0], "/usr/libexec/skeuse_cc_launch") &&
+                    !strcmp(argv[1], "/usr/libexec/skeuse_commcenter10");
     g_log = open("/private/var/tmp/xpc6launch.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
     g_trace = access("/private/var/tmp/xpc6_trace", F_OK) == 0;
     if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &g_proxy)) return 70;
