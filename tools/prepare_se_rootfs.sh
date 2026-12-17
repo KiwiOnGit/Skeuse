@@ -673,6 +673,17 @@ EOF
     chmod 0644 "$ADDLANG"
 fi
 
+# 5b1. Compass background: the bundle ships only Background-568h@2x.png (640x1136, the 4" asset).
+#      UIKit appends -568h only on 568pt screens, so the 6s (667pt, N71) finds no match and the
+#      background renders white. Add a plain Background@2x.png (a copy of the 568h asset); the SE
+#      (568h) still prefers its -568h variant, so this is a no-op there and a fix on the 6s.
+COMPASS="$ROOTFS/Applications/Compass.app"
+if [ -f "$COMPASS/Background-568h@2x.png" ] && [ ! -f "$COMPASS/Background@2x.png" ]; then
+    echo "[5b1] Adding Compass Background@2x.png (6s white-background fix)..."
+    cp -p "$COMPASS/Background-568h@2x.png" "$COMPASS/Background@2x.png"
+    chmod 0644 "$COMPASS/Background@2x.png"
+fi
+
 # 5b2. lockdownd: keep stock should_hactivate (0x1aeae = 02 46). The old 01 22 hacktivation bypass
 #      made Setup.app report "Activated" without activating; Setup.app now attempts activation itself.
 LD="$ROOTFS/usr/libexec/lockdownd"

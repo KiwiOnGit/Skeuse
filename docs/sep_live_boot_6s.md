@@ -228,3 +228,15 @@ everywhere else (so it is no-regression on the SE and self-correcting from one s
 inherits the SE rootfs, so no `port_rootfs_6s.py` change is needed). Required adding `_sysctlbyname` to the
 `tools/ondevice/tbd/libSystem.tbd` link stub. Front camera path is unchanged (`rotate180=0` already).
 Verified live: device reported `N71AP` / `iPhone8,1`, user confirmed the back camera is right-way-up.
+
+## RESOLVED: Compass white background via plain Background@2x.png (2026-12-17)
+
+Compass opened full-screen with a working dial, heading and location, but the wood-grain background
+rendered white. `Compass.app` ships only `Background-568h@2x.png` (640x1136, the 4" asset). UIKit
+appends the `-568h` suffix only on 568pt-tall screens; the 6s is 667pt, so the lookup for
+`Background@2x.png` found no file and the image came up nil -> white.
+
+Fix: `prepare_se_rootfs.sh` step 5b1 copies the bundle's own `Background-568h@2x.png` to a plain
+`Background@2x.png`. The SE (568h) still prefers its `-568h` variant so this is a no-op there, and the
+6s now finds the plain asset. Verified live on the 6s: the 640x1136 asset autoresizes to fill the
+750x1334 screen (nib image view fills), no white edges, background renders correctly.
