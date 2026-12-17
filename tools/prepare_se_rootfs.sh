@@ -736,7 +736,7 @@ fi
 # - VirtualAudio patch: DISABLED (made mediaserverd hang -> SpringBoard respring loop on the phone;
 echo "[5c] Round 6: skeuse_usbprobe + skeuse_wifiloader..."
 python3 "$REPO/tools/patch_standalone_r6.py" "$ROOTFS"
-"$REPO/tools/ondevice/build.sh" >/dev/null
+CELLULAR="$CELLULAR" "$REPO/tools/ondevice/build.sh" >/dev/null
 if [ -x "$CC10/usr/libexec/skeuse_commcenter10" ]; then
     install -m 755 "$REPO/tools/ondevice/out/skeuse_xpc6launch" "$ROOTFS/usr/libexec/skeuse_xpc6launch"
 fi
