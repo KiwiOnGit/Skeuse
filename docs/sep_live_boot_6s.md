@@ -203,11 +203,12 @@ passing in unsandboxed CLI tools (`uiopen`); the 6s-only install is the guard in
 apps launched over SSH via `uiopen`/`sbdidlaunch` do NOT take SpringBoard's env/tweak path, so their log
 absence is a test artifact -- only a real home-screen tap reproduces the launch faithfully.)
 
-Blacklist (kept letterboxed): Calculator, MobileNotes. These are broken by a separate pre-existing base
-port bug — confirmed broken from a clean cold boot with the hook fully disabled and with them blacklisted
-— not by the display work. Compass and Cydia function but don't expand (their own fixed layouts); that is
-cosmetic, not a crash. Separate follow-ups, not part of the display task: Calculator/Notes rendering, and
-the back camera being upside-down (RESOLVED -- see below).
+Blacklist (kept letterboxed): MobileNotes. Calculator was here too but is now RESOLVED via a 4" shim
+(see below). MobileNotes is broken by a separate pre-existing base port bug — confirmed broken from a
+clean cold boot with the hook fully disabled and with it blacklisted — not by the display work. Compass
+and Cydia function but don't expand (their own fixed layouts); that is cosmetic, not a crash. Separate
+follow-ups, not part of the display task: MobileNotes rendering, and the back camera being upside-down
+(RESOLVED -- see below).
 
 ## RESOLVED: back camera upside-down via per-device rear rotate180 (2026-12-16)
 
@@ -240,3 +241,30 @@ Fix: `prepare_se_rootfs.sh` step 5b1 copies the bundle's own `Background-568h@2x
 `Background@2x.png`. The SE (568h) still prefers its `-568h` variant so this is a no-op there, and the
 6s now finds the plain asset. Verified live on the 6s: the 640x1136 asset autoresizes to fill the
 750x1334 screen (nib image view fills), no white edges, background renders correctly.
+
+## RESOLVED: Calculator "giant 0" via a per-app 4" (568pt) screen shim (2026-12-17)
+
+Calculator rendered as a single giant display "0" on black -- no keypad, no buttons, no display
+background. Root cause: iOS 6's Calculator is the iPhone-5-era 4" build. Its keypad/background art
+(`basicKeypad-568h@2x.png`, `Default-568h@2x.png`, every `NBasicPressed-568h@2x.png`, the operator
+glyphs, etc.) ships ONLY as `-568h@2x` -- there is no base `@2x` keypad art at all. The binary loads it
+via UIKit's `_deviceSpecificImageNamed:` (same helper as Compass), which appends the `-568h` suffix only
+when the screen is 568pt tall. Calculator was blacklisted from the full-screen hook, so it fell back to
+the 480pt letterbox; UIKit then never appended `-568h`, every image came back nil, and only the display
+label drew -- the "giant 0".
+
+Three options considered: (a) base `@2x` art copies like Compass -- loads art but at the wrong geometry,
+since the art is laid out for 568pt; (b) un-blacklist to the real 667pt panel -- art still nil (no base
+names) and layout wrong; (c) report a 568pt screen to just this process so `_deviceSpecificImageNamed:`
+appends `-568h`, the native art loads, AND the layout code positions the keypad at the exact 568pt
+geometry the art was cut for. (c) is the faithful fix: Calculator renders as a pixel-perfect iPhone 5
+Calculator in a 320x568pt window, centred/letterboxed on the 6s panel.
+
+Implementation: `tools/skeuse_fullscreen.c` gains a `kFourInch` list (Calculator) parallel to the
+blacklist. Those processes get `-[UIScreen bounds]`/`applicationFrame` swizzled to 320x568 (`FOUR_W`/
+`FOUR_H`) instead of the generic 375x667; everyone else is unchanged. This is a per-process UIScreen
+swizzle only -- the compositor and framebuffer are untouched -- unlike the global `GSMainScreenSize`
+568pt force that garbled the compositor and offset touch (reverted). Verified live on the 6s from a real
+home-screen launch: full keypad + display render correctly, no compositor garble, and touch maps to the
+buttons (7 x 8 = 56 confirmed by the user). Off switch and install path are unchanged (6s-only via
+`port_rootfs_6s.py`). MobileNotes stays blacklisted (a different base-port bug).
