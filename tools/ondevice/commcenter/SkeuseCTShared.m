@@ -8,15 +8,10 @@
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  */
-#import <Foundation/Foundation.h>
-#include <dlfcn.h>
-#include <unistd.h>
+#include "cellular_abi.h"
 typedef struct {
     int domain, code;
 } CTResult;
-#include <dispatch/dispatch.h>
-#include <mach-o/dyld.h>
-#include <string.h>
 typedef CTResult (*Query)(void *, NSString **);
 static Query originalQuery, serving, registration;
 static CTResult (*copyBundles)(void *, NSArray **);
@@ -87,7 +82,6 @@ typedef CFStringRef (*CopyName)(CFAllocatorRef);
 static CopyName full, localized, brief;
 static void *(*create)(void *, void (*)(void), void *);
 static void event(void) {}
-#include <mach/mach.h>
 extern mach_port_t bootstrap_port;
 extern kern_return_t bootstrap_look_up(mach_port_t, const char *, mach_port_t *);
 static void *sharedConnection(void) {
@@ -103,7 +97,6 @@ static void *sharedConnection(void) {
     }
     return conn;
 }
-#import <objc/runtime.h>
 
 NSString *currentCarrierVersion(void) {
     void *conn = sharedConnection();

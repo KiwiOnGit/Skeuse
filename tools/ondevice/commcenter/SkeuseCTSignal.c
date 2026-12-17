@@ -8,14 +8,8 @@
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
  */
-#include <CoreFoundation/CoreFoundation.h>
+#include "cellular_abi.h"
 
-#include <unistd.h>
-#include <dlfcn.h>
-
-#include <string.h>
-#include <dispatch/dispatch.h>
-#include <stdlib.h>
 typedef void *xo;
 static dispatch_queue_t queue;
 static xo active;
@@ -164,7 +158,9 @@ static void retry(void) {
           retry();
     });
 }
-static void start(void) {
+__attribute__((constructor)) static void install(void) {
+    if (kCFCoreFoundationVersionNumber >= 800 || strcmp(getprogname(), "SpringBoard"))
+        return;
     queue = dispatch_queue_create("org.skeuse.signal", NULL);
     if (queue)
         dispatch_async(queue, ^{
