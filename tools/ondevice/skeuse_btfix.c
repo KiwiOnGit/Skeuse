@@ -44,8 +44,8 @@ enum {
 };
 static const double kGap = .1;   /* seconds; packets normally leave every 23 ms, in small bursts */
 
-__asm__(".section __TEXT,__skeuse_btr,regular,pure_instructions\n.p2align 12\n.globl _skeuse_bt_pool\n_skeuse_bt_pool:\n.space 4096\n.text\n");
-extern unsigned char skeuse_bt_pool[4096];
+__asm__(".section __TEXT,__skeuse_btr,regular,pure_instructions\n.p2align 14\n.globl _skeuse_bt_pool\n_skeuse_bt_pool:\n.space 16384\n.text\n");
+extern unsigned char skeuse_bt_pool[16384];   /* a whole 16 KB kernel page: vm_protect works on those, so no running code may share it */
 static unsigned g_used;
 
 typedef int (*vm_protect_t)(unsigned, unsigned long, unsigned long, int, int);
@@ -59,7 +59,7 @@ static int hook(const uint8_t *fn, void *repl, void **orig, unsigned n) {
     if (!vp || !task || !ic || ((uintptr_t)fn & 3) || g_used + 32 > sizeof skeuse_bt_pool) return 0;
 
     uint8_t *tr = skeuse_bt_pool + g_used;
-    if (vp(*task, (unsigned long)skeuse_bt_pool, 0x1000, 0, 0x7 | 0x10)) return 0;
+    if (vp(*task, (unsigned long)skeuse_bt_pool, 0x4000, 0, 0x7 | 0x10)) return 0;
     g_used += 32;
     memcpy(tr, fn, n);
     for (unsigned i = n; i < 12; i += 2) { tr[i] = 0x00; tr[i + 1] = 0xbf; }   /* nop */
@@ -67,7 +67,7 @@ static int hook(const uint8_t *fn, void *repl, void **orig, unsigned n) {
     memcpy(tr + 12, jump, 4);
     uint32_t back = (uint32_t)(uintptr_t)fn + n + 1;
     memcpy(tr + 16, &back, 4);
-    vp(*task, (unsigned long)skeuse_bt_pool, 0x1000, 0, 0x5);
+    vp(*task, (unsigned long)skeuse_bt_pool, 0x4000, 0, 0x5);
     ic(tr, 32);
 
     unsigned long page = (unsigned long)fn & ~0xfffUL;

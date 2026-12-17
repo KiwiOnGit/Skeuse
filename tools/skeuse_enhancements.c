@@ -35,6 +35,11 @@ int skeuse_enh_disabled(const char *key, const char *tmp_off) {
         return 1;
     if (!key)
         return 0;
+    /* CFPreferences starts a libdispatch thread; sshd closes every descriptor per connection, which kills
+     * that thread's kqueue (EBADF) and sshd with it. Never read preferences in these. */
+    const char *prog = getprogname();
+    if (prog && (!strcmp(prog, "sshd") || !strcmp(prog, "launchd") || !strcmp(prog, "launchctl") || !strcmp(prog, "launchproxy")))
+        return 1;
 
     typedef void *(*cfstr_fn)(void *, const char *, uint32_t);
     typedef unsigned char (*cfpref_bool_fn)(void *, void *, unsigned char *);

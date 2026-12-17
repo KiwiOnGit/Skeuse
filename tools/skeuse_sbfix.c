@@ -383,10 +383,16 @@ static signed char my_passcode_locked(void *self, void *cmd) {
 }
 
 static void hook_passcode_objc(void) {
-    void *(*getCls)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
-    void *(*selReg)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
-    void *(*getMeth)(void *, void *) = (void *(*)(void *, void *))dlsym(RTLD_DEFAULT, "class_getInstanceMethod");
-    void *(*setImp)(void *, void *) = (void *(*)(void *, void *))dlsym(RTLD_DEFAULT, "method_setImplementation");
+    static void *(*getCls)(const char *), *(*selReg)(const char *), *(*getMeth)(void *, void *), *(*setImp)(void *, void *);
+    static unsigned char done[5];
+    static int ready;
+    if (!ready) {
+        getCls = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
+        selReg = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
+        getMeth = (void *(*)(void *, void *))dlsym(RTLD_DEFAULT, "class_getInstanceMethod");
+        setImp = (void *(*)(void *, void *))dlsym(RTLD_DEFAULT, "method_setImplementation");
+        ready = 1;
+    }
     if (!getCls || !selReg || !getMeth || !setImp) return;
     const struct { const char *cls, *sel; void *imp; } hooks[] = {
         { "MCProfileConnection", "isPasscodeSet", (void *)my_passcode_set },
@@ -396,9 +402,10 @@ static void hook_passcode_objc(void) {
         { "SBDeviceLockController", "isPasscodeLockedOrBlocked", (void *)my_passcode_locked },
     };
     for (unsigned i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
+        if (done[i]) continue;
         void *c = getCls(hooks[i].cls);
         void *m = c ? getMeth(c, selReg(hooks[i].sel)) : NULL;
-        if (m) setImp(m, hooks[i].imp);
+        if (m) { setImp(m, hooks[i].imp); done[i] = 1; }
     }
 }
 
