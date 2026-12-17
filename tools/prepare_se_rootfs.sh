@@ -399,6 +399,21 @@ EOF
     done
 fi
 
+# 3g2. AirPods: libSkeuSEBTFix (A2DP timestamp clock + hands-free AT line end) goes into BTServer only.
+#      Without it AirPods go silent after a pause or song change and drop the hands-free channel.
+BT_PLIST="$ROOTFS/System/Library/LaunchDaemons/com.apple.BTServer.plist"
+if [ -f "$BT_PLIST" ] && [ -f "$REPO/deploy/se_hardware/usr/lib/libSkeuSEBTFix.dylib" ]; then
+    python3 - "$BT_PLIST" <<'PY'
+import os, plistlib, sys
+p = sys.argv[1]; mode = os.stat(p).st_mode & 0o777
+d = plistlib.load(open(p, "rb"))
+env = d.setdefault("EnvironmentVariables", {})
+if env.get("DYLD_INSERT_LIBRARIES") != "/usr/lib/libSkeuSEBTFix.dylib":
+    env["DYLD_INSERT_LIBRARIES"] = "/usr/lib/libSkeuSEBTFix.dylib"
+    plistlib.dump(d, open(p, "wb"), fmt=plistlib.FMT_BINARY); os.chmod(p, mode)
+PY
+fi
+
 # 3h. Disable CaptiveNetworkSupport configd plugin (Round 9): otherwise it pins
 #     State:/Network/Interface/en0/__SERVICE__ PrimaryRank=Never and blocks Global IPv4/DNS.
 echo "[3h/6] Disabling CaptiveNetworkSupport configd plugin..."
