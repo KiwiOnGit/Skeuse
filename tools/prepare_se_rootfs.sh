@@ -694,19 +694,20 @@ fi
 #      iOS 6 lockdownd has none. Same set iOS 10.2.1 lockdownd carries.
 ldid -S"$REPO/tools/ondevice/lockdownd.ent.plist" "$LD"
 
-# 5b4. iOS 10 CommCenter (commcenter10.md) replaces CommCenterLite and owns the modem (its ABM boots the
-#      Mav10 itself), so skeuse_bbd/skeuse_sahara are parked. Same-named carrier bundles are replaced whole.
+# 5b4. Stage iOS 10 CommCenter for opt-in activation after Setup. Its ABM boots the
+#      Mav10 itself, so skeuse_bbd/skeuse_sahara are parked. Same-named carrier bundles are replaced whole.
 CC10="$REPO/deploy/commcenter10"
 if [ -x "$CC10/usr/libexec/skeuse_commcenter10" ]; then
     echo "[5b4] Installing iOS 10 CommCenter..."
     CB="System/Library/Carrier Bundles/iPhone"
     (cd "$CC10/$CB" && ls -d *.bundle) | while read -r b; do rm -rf "$ROOTFS/$CB/$b"; done
     (cd "$CC10" && COPYFILE_DISABLE=1 tar --no-xattrs -cf - usr System) | (cd "$ROOTFS" && tar -xf -)
-    install -m 755 "$REPO/tools/ondevice/out/skeuse_xpc6launch" "$ROOTFS/usr/libexec/skeuse_xpc6launch"
     install -d "$ROOTFS/usr/share/skeuse"
     install -m 644 "$REPO/work/mnt_ios10/System/Library/CoreServices/SystemVersion.plist" "$ROOTFS/usr/share/skeuse/SystemVersion10.plist"
     mkdir -p "$DPARK"
-    for d in com.apple.CommCenterLite com.skeuse.bbd com.skeuse.sahara; do
+    # The auxiliary securityd10 opens the native keychain despite CFFIXED_USER_HOME.
+    # Leave iOS 6 securityd as its only owner.
+    for d in com.skeuse.bbd com.skeuse.sahara com.skeuse.securityd10; do
         [ -f "$ROOTFS/System/Library/LaunchDaemons/$d.plist" ] && mv -f "$ROOTFS/System/Library/LaunchDaemons/$d.plist" "$DPARK/"
     done
 fi
@@ -716,6 +717,16 @@ fi
 echo "[5c] Round 6: skeuse_usbprobe + skeuse_wifiloader..."
 python3 "$REPO/tools/patch_standalone_r6.py" "$ROOTFS"
 "$REPO/tools/ondevice/build.sh" >/dev/null
+if [ -x "$CC10/usr/libexec/skeuse_commcenter10" ]; then
+    # Keep both jobs outside LaunchDaemons until Setup has completed.
+    job="$ROOTFS/System/Library/LaunchDaemons/com.skeuse.commcenter10.plist"
+    mv "$job" "$ROOTFS/usr/libexec/skeuse_cc_service.plist"
+    for tool in skeuse_xpc6launch skeuse_ccwait; do
+        install -m 755 "$REPO/tools/ondevice/out/$tool" "$ROOTFS/usr/libexec/$tool"
+    done
+    install -m 755 "$REPO/tools/ondevice/skeuse_ccstart.sh" "$ROOTFS/usr/libexec/skeuse_ccstart.sh"
+    install -m 644 "$REPO/tools/ondevice/skeuse_ccstart.plist" "$ROOTFS/usr/libexec/skeuse_ccstart.plist"
+fi
 install -m 755 "$REPO/tools/ondevice/out/skeuse_usbprobe" "$ROOTFS/usr/libexec/skeuse_usbprobe"
 install -m 644 "$REPO/tools/ondevice/com.skeuse.usbprobe.plist" "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.usbprobe.plist"
 #   - skeuse_wifiloader: V3 AppleBCMWLANUserClient firmware loader (iOS 6's wifiFirmwareLoader speaks

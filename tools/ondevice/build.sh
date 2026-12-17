@@ -18,7 +18,7 @@
 # Builds the on-device iOS 6 armv7s tools against stub .tbd files and ad-hoc signs them.
 set -e
 cd "$(dirname "$0")"; mkdir -p out
-for t in skeuse_usbprobe skeuse_wifiloader skeuse_mtprobe skeuse_hidkey skeuse_launch skeuse_mtstate skeuse_seploader skeuse_sahara skeuse_mkbstate skeuse_aksstate skeuse_xpc6launch skeuse_ldval skeuse_ctping; do
+for t in skeuse_usbprobe skeuse_wifiloader skeuse_mtprobe skeuse_hidkey skeuse_launch skeuse_mtstate skeuse_seploader skeuse_sahara skeuse_mkbstate skeuse_aksstate skeuse_xpc6launch skeuse_ccwait skeuse_ldval skeuse_ctping; do
   xcrun clang -target armv7s-apple-ios6.0 -O1 -marm -fno-builtin -fno-stack-protector -D_FORTIFY_SOURCE=0 -c $t.c -o out/$t.o 2>&1 | grep -v incompatible-sysroot || true
   xcrun ld -arch armv7s -platform_version ios 6.0 6.0 -bind_at_load -e _main -o out/$t out/$t.o tbd/*.tbd
   if [ -f $t.ent.plist ]; then codesign -f -s - --entitlements $t.ent.plist out/$t; else codesign -f -s - out/$t; fi
