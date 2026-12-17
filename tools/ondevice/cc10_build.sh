@@ -26,6 +26,7 @@ build_shim "$D/fairplay10_shim.c" /usr/lib/libSkeuSEFairPlay10.dylib
 cp "$SRC" "$OUT/usr/libexec/skeuse_commcenter10"
 codesign -d --entitlements :- "$SRC" 2>/dev/null > "$OUT/commcenter10.entitlements.plist"
 python3 -I "$D/macho64_relink.py" "$OUT/usr/libexec/skeuse_commcenter10" /usr/lib/libSkeuSECC10Shim.dylib
+python3 -I "$D/commcenter/prepare_radio.py" "$OUT/usr/libexec/skeuse_commcenter10"
 codesign -f -s - --entitlements "$OUT/commcenter10.entitlements.plist" "$OUT/usr/libexec/skeuse_commcenter10"
 # iOS 10 daemons, run under skeuse_xpc6launch: <source>:<name>[:container shim]
 #   cfprefsd (iOS 6 has none; CommCenter's preferences, postponement ticket included); nfcd (mobileactivationd's
