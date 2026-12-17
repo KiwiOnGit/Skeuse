@@ -402,6 +402,12 @@ static void hook_passcode_objc(void) {
     }
 }
 
+/* Settings and Safari host the profile install UI; ManagedConfiguration loads late, so retry as images load. */
+static void passcode_image_cb(const struct mach_header *mh, intptr_t slide) {
+    (void)mh; (void)slide;
+    hook_passcode_objc();
+}
+
 static void fp_trace_log(const char *msg) {
     int (*pOpen)(const char *, int, ...) = (int (*)(const char *, int, ...))dlsym(RTLD_DEFAULT, "open");
     int fd = pOpen ? pOpen("/private/var/tmp/skeuse_fp_trace.log", O_WRONLY | O_CREAT | O_APPEND, 0666) : -1;
@@ -666,8 +672,16 @@ static void skeuse_sbfix_init(void) {
     if (strcmp(n, "Preferences") == 0 || strcmp(n, "Setup") == 0 || strcmp(n, "accountsd") == 0) {
         void (*regAdd)(void (*)(const struct mach_header *, intptr_t)) =
             (void (*)(void (*)(const struct mach_header *, intptr_t)))dlsym(RTLD_DEFAULT, "_dyld_register_func_for_add_image");
-        if (regAdd) regAdd(try_hook_appleaccount);
+        if (regAdd) { regAdd(try_hook_appleaccount); regAdd(passcode_image_cb); }
         try_hook_appleaccount(NULL, 0);
+        hook_passcode_objc();
+        return;
+    }
+    if (strcmp(n, "MobileSafari") == 0) {
+        void (*regAdd)(void (*)(const struct mach_header *, intptr_t)) =
+            (void (*)(void (*)(const struct mach_header *, intptr_t)))dlsym(RTLD_DEFAULT, "_dyld_register_func_for_add_image");
+        if (regAdd) regAdd(passcode_image_cb);
+        hook_passcode_objc();
         return;
     }
     if (strcmp(n, "SpringBoard") != 0)
