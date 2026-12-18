@@ -19,7 +19,7 @@ saved=/.skeuse_backup/CommCenterLite.before-cc10
 start=/usr/libexec/skeuse_ccstart.plist
 src=/usr/share/skeuse/cellular
 dst=/Library/MobileSubstrate/DynamicLibraries
-files="SkeuseCTShared.dylib SkeuseCTShared.plist SkeuseCTSignal.dylib SkeuseCTSignal.plist"
+files="SkeuseCTShared.dylib SkeuseCTShared.plist SkeuseCTSignal.dylib SkeuseCTSignal.plist SkeuseCTSMS.dylib SkeuseCTSMS.plist"
 
 fail() { echo "$*" >&2; exit 1; }
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
