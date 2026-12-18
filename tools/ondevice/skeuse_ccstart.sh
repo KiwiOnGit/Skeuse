@@ -29,21 +29,29 @@ getpid() {
 load_service() {
     sms=/Library/MobileSubstrate/DynamicLibraries/SkeuseCTSMS
     early=
+    watching=no
     if [ "$refreshed" = no ] && [ -s "$sms.dylib" ] && [ -s "$sms.plist" ]; then
+        watching=yes
         early=$(getpid com.apple.imagent)
     fi
     launchctl load "$job"
 }
 refresh_sms() {
+    [ "$watching" = yes ] || return 0
+    # imagent can first appear during modem startup. Remember the first
+    # PID only, then revalidate after check-in before signalling it.
+    if [ -z "$early" ]; then early=$(getpid com.apple.imagent); fi
+    "$waiter" --sms-ready || return 0
+    watching=no
     case "$early" in
         ""|0|1|*[!0-9]*) return ;;
     esac
-    "$waiter" --sms-ready || return
     if [ "$(getpid com.apple.imagent)" = "$early" ] && [ "$(getpid)" = "$pid" ]; then
         echo "CommCenter checked in, refreshing early imagent"
         kill -TERM "$early" && refreshed=yes
     fi
     early=
+    watching=no
 }
 # Share the existing startup window with the unlock fallback. The fallback
 # only needs monitoring while an early messaging process is outstanding.
@@ -53,7 +61,7 @@ observe_startup() {
     while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; do
         if [ "$i" -ge 60 ]; then echo "Startup survived, pid=$pid"; return 0; fi
         refresh_sms
-        if [ "$1" = fallback ] && [ -z "$early" ]; then return 0; fi
+        if [ "$1" = fallback ] && [ "$watching" = no ]; then return 0; fi
         sleep 1
         i=$((i+1))
     done

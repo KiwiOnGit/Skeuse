@@ -26,11 +26,35 @@ cat > "$tmp/ssh" <<'MOCK'
 #!/bin/sh
 set -eu
 [ "$1" = -T ] && [ "$2" = mock ] || exit 1
-payload=$(printf "%s" "$3" | sed 's|/usr/share|$ROOT/usr/share|g; s|/Library/MobileSubstrate|$ROOT/Library/MobileSubstrate|g; s|/var/run|$ROOT/var/run|g')
+payload=$(printf "%s" "$3" | sed 's|/usr/share|$ROOT/usr/share|g; s|/Library/MobileSubstrate|$ROOT/Library/MobileSubstrate|g; s|/var/run|$ROOT/var/run|g; s|/System/Library|$ROOT/System/Library|g; s|/usr/libexec|$ROOT/usr/libexec|g; s|/\.skeuse_backup|$ROOT/.skeuse_backup|g')
 sh -c 'id() { echo 0; }; chown() { :; }; '"$payload"
 MOCK
 chmod +x "$tmp/ssh"
 export PATH="$tmp:$PATH"
+jobs="$ROOT/System/Library/LaunchDaemons"
+lite="$jobs/com.apple.CommCenterLite.plist"
+job="$jobs/com.skeuse.commcenter10.plist"
+mkdir -p "$jobs" "$ROOT/.skeuse_backup" "$ROOT/usr/libexec"
+echo start > "$ROOT/usr/libexec/skeuse_ccstart.plist"
+echo lite > "$lite"
+echo library > "$out/SkeuseCTSMS.dylib"
+echo filter > "$out/SkeuseCTSMS.plist"
+reject() {
+    if sh "$tmp/deploy_sms.sh" mock 2>"$tmp/error"; then exit 1; fi
+    grep -q "disabled or inconsistent" "$tmp/error"
+    test ! -e "$ROOT/var/run/skeuse-cellular.lock"
+    for f in "$src"/SkeuseCTSMS.* "$dst"/SkeuseCTSMS.*; do
+        test ! -e "$f" && test ! -L "$f" || exit 1
+    done
+}
+reject
+mv "$lite" "$ROOT/.skeuse_backup/CommCenterLite.before-cc10"
+echo unexpected > "$job"
+reject
+echo start > "$job"
+ln -s missing "$lite"
+reject
+unlink "$lite"
 for version in first second; do
     echo "$version" > "$out/SkeuseCTSMS.dylib"
     echo filter > "$out/SkeuseCTSMS.plist"

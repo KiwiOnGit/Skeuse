@@ -12,6 +12,7 @@
 
 typedef void *xpc_object_t;
 
+#ifdef SKEUSE_SMS_DEBUG
 enum {
     O_WRONLY = 0x0001,
     O_NONBLOCK = 0x0004,
@@ -25,6 +26,8 @@ extern int close(int);
 extern int write(int, const void *, unsigned long);
 extern int getpid(void);
 extern int snprintf(char *, unsigned long, const char *, ...);
+
+#endif
 
 /* Match by event, never by an offset across unrelated wire IDs. */
 static const int events[] = { 32, 33, 34, 24, 30, 31 };
@@ -75,6 +78,7 @@ static int prepare(void)
     return 0;
 }
 
+#ifdef SKEUSE_SMS_DEBUG
 static void trace(const char *state, int event)
 {
     int fd = open("/var/mobile/Library/Logs/SkeuseCTSMS.log",
@@ -89,6 +93,9 @@ static void trace(const char *state, int event)
         (void)write(fd, line, n);
     close(fd);
 }
+#else
+#define trace(state, event) ((void)0)
+#endif
 
 static void deliver(int64_t event, CFDictionaryRef fields)
 {

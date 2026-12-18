@@ -33,7 +33,11 @@ run() (
                 [ "$loaded" = yes ] || return 1
                 echo '"PID" = 224;' ;;
             list:com.apple.imagent)
-                if [ "$scenario" = replaced ] && [ "$tick" -gt 0 ]; then
+                if [ "$scenario" = late ] || [ "$scenario" = late_fallback ]; then
+                    [ "$tick" -lt 29 ] || echo '"PID" = 56;'
+                elif [ "$scenario" = after ] && [ "$tick" -le 30 ]; then
+                    return 1
+                elif [ "$scenario" = replaced ] && [ "$tick" -gt 0 ]; then
                     echo '"PID" = 668;'
                 elif [ "$scenario" != absent ]; then
                     echo '"PID" = 56;'
@@ -46,7 +50,7 @@ run() (
         case "${1:-}" in
             --sms-ready) [ "$scenario" != timeout ] && [ "$tick" -ge 30 ] ;;
             --unlocked) return 0 ;;
-            *) [ "$scenario" != fallback ] ;;
+            *) [ "$scenario" != fallback ] && [ "$scenario" != late_fallback ] ;;
         esac
     }
     kill() {
@@ -58,11 +62,11 @@ run() (
     set +e
     . "$tmp/start"
 )
-for scenario in delayed fallback disabled existing timeout replaced absent; do
+for scenario in delayed fallback late late_fallback after disabled existing timeout replaced absent; do
     : > "$tmp/signals"
     run "$scenario" >/dev/null
     case "$scenario" in
-        delayed|fallback) test "$(cat "$tmp/signals")" = "30 -TERM 56" ;;
+        delayed|fallback|late|late_fallback) test "$(cat "$tmp/signals")" = "30 -TERM 56" ;;
         *) test ! -s "$tmp/signals" ;;
     esac
     echo "$scenario passed"

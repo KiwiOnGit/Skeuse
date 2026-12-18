@@ -47,6 +47,14 @@ cleanup() {
 stage=
 live=
 trap cleanup EXIT
+# Match skeuse-cellular status while holding its lock. Staged files also
+# exist on a disabled installation, and status itself takes the same lock.
+jobs=/System/Library/LaunchDaemons
+lite=$jobs/com.apple.CommCenterLite.plist
+[ -f /.skeuse_backup/CommCenterLite.before-cc10 ] &&
+    [ ! -e "$lite" ] && [ ! -L "$lite" ] &&
+    cmp -s "$jobs/com.skeuse.commcenter10.plist" /usr/libexec/skeuse_ccstart.plist ||
+    { echo "Cellular is disabled or inconsistent" >&2; exit 1; }
 stage=$(mktemp -d "$src/.sms.XXXXXX")
 live=$(mktemp -d "$dst/.sms.XXXXXX")
 tar -C "$stage" -xf - "$lib" "$plist"
