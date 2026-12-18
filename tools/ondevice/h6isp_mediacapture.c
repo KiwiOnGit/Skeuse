@@ -319,6 +319,9 @@ static CFStringRef *p_kFigCaptureStreamProperty_MaximumFrameRate;
 static CFStringRef *p_kFigCaptureStreamProperty_AEEnabled;
 static CFStringRef *p_kFigCaptureStreamProperty_AWBEnabled;
 static CFStringRef *p_kFigCaptureStreamProperty_AutoFocusNow;
+static CFStringRef *p_kFigCaptureStreamProperty_ManualFocusNow;
+static CFStringRef *p_kFigCaptureStreamManualFocusParameter_FocusPosition;
+static CFStringRef *p_kFigCapturePropertyValue_CommandID;
 static CFStringRef *p_kFigCaptureStreamProperty_LockAENow;
 static CFStringRef *p_kFigCaptureStreamProperty_UnlockAENow;
 static CFStringRef *p_kFigCaptureStreamProperty_LockAWBNow;
@@ -525,6 +528,9 @@ static int resolve_all_symbols(void) {
     OPT_SYM(hMT, kFigCaptureStreamProperty_AEEnabled);
     OPT_SYM(hMT, kFigCaptureStreamProperty_AWBEnabled);
     OPT_SYM(hMT, kFigCaptureStreamProperty_AutoFocusNow);
+    OPT_SYM(hMT, kFigCaptureStreamProperty_ManualFocusNow);
+    OPT_SYM(hMT, kFigCaptureStreamManualFocusParameter_FocusPosition);
+    OPT_SYM(hMT, kFigCapturePropertyValue_CommandID);
     OPT_SYM(hMT, kFigCaptureStreamProperty_LockAENow);
     OPT_SYM(hMT, kFigCaptureStreamProperty_UnlockAENow);
     OPT_SYM(hMT, kFigCaptureStreamProperty_LockAWBNow);
@@ -1353,6 +1359,14 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
         out_w = 1024;
         out_h = 768;
     }
+    /* The Camera app's photo mode asks for rear 640x480, and the still is taken from that
+     * frame, so photos came out as upscaled VGA. The 4:3 FES path already produces
+     * 1024x768; deliver that instead of scaling it down. */
+    if (st->channel == 0 && out_w == 640 && out_h == 480) {
+        h6log("[h6isp] raising ch=0 out 640x480 -> 1024x768 (native 4:3 FES output)\n");
+        out_w = 1024;
+        out_h = 768;
+    }
     uint32_t out_pf = st->color_range_set
                           ? (st->color_range_full ? PIXFMT_420F : PIXFMT_420V)
                           : fmt->pixfmt;
@@ -1875,6 +1889,12 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
     char kname[128];
     cfstr_to_cstr(key, kname, sizeof(kname));
 
+    /* Focus timing shared by the AutoFocusNow and ManualFocusNow handlers below. While the
+     * app is actively driving manual focus (photo mode), suppress the continuous-AF one-shot
+     * so the two do not fight over the lens. */
+    static int64_t s_last_af_ns = 0;      /* last continuous-AF one-shot (0x0407) */
+    static int64_t s_last_manual_ns = 0;  /* last ManualFocusNow (0x0702)          */
+
     if (key_eq(key, p_kFigCaptureStreamProperty_FormatIndex)) {
         int32_t idx = 0;
         if (cf_to_i32(value, &idx) && idx >= 0 && idx < st->num_formats) {
@@ -1999,9 +2019,9 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
          * it to at most once per ~1.1 s: the lens scans, locks on the focus pixels, and holds
          * between scans, refocusing periodically as the scene changes. */
         if (st->channel == 0 && st->dev) {
-            static int64_t s_last_af_ns = 0;
             int64_t now_ns = p_FigHostTimeToNanoseconds(mach_absolute_time());
-            if (s_last_af_ns == 0 || (now_ns - s_last_af_ns) >= 1100000000LL) {
+            int manual_active = (s_last_manual_ns != 0 && (now_ns - s_last_manual_ns) < 2000000000LL);
+            if (!manual_active && (s_last_af_ns == 0 || (now_ns - s_last_af_ns) >= 1100000000LL)) {
                 pthread_mutex_lock(&st->dev->isp_lock);
                 if (st->dev->isp_opened && st->dev->conn && st->running) {
                     struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
@@ -2020,6 +2040,53 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
                 NULL);
         }
         h6log("[h6isp] Stream[%u] SetProperty(%s) -> posted AFCompleted\n", st->channel, kname);
+        return 0;
+    }
+
+    if (p_kFigCaptureStreamProperty_ManualFocusNow &&
+        key_eq(key, p_kFigCaptureStreamProperty_ManualFocusNow)) {
+        /* The Camera app (notably in photo mode) drives focus to a specific lens position
+         * via ManualFocusNow. The real driver reads a FocusPosition (and optional CommandID)
+         * from the value -- a dict of {FocusPosition, CommandID} or a bare number -- and
+         * sends SetManualFocusPosition (op 0x0702): the low byte is the lens DAC position.
+         * Honour it so the app can place focus precisely; this is what makes the still
+         * preview sharp. The AutoFocusNow handler above backs off for ~2 s after each
+         * manual focus so continuous AF does not override the requested position. */
+        int32_t pos = -1, cmdid = 0;
+        if (st->channel == 0 && st->dev && value) {
+            CFTypeID tid = p_CFGetTypeID((CFTypeRef)value);
+            if (tid == p_CFDictionaryGetTypeID()) {
+                if (p_kFigCaptureStreamManualFocusParameter_FocusPosition) {
+                    const void *n = p_CFDictionaryGetValue((CFDictionaryRef)value,
+                        *p_kFigCaptureStreamManualFocusParameter_FocusPosition);
+                    if (n) p_CFNumberGetValue((CFNumberRef)n, 9 /*kCFNumberIntType*/, &pos);
+                }
+                if (p_kFigCapturePropertyValue_CommandID) {
+                    const void *c = p_CFDictionaryGetValue((CFDictionaryRef)value,
+                        *p_kFigCapturePropertyValue_CommandID);
+                    if (c) p_CFNumberGetValue((CFNumberRef)c, 3 /*kCFNumberSInt32Type*/, &cmdid);
+                }
+            } else if (tid == p_CFNumberGetTypeID()) {
+                p_CFNumberGetValue((CFNumberRef)value, 9 /*kCFNumberIntType*/, &pos);
+            }
+            /* Log only for now: on device the app sends pos=1 cmd=0 on every call, which
+             * pinned the lens at one end of its travel and made photo mode worse. The units
+             * of FocusPosition need confirming before 0x0702 is sent again. */
+            if (0 && pos >= 0) {
+                pthread_mutex_lock(&st->dev->isp_lock);
+                if (st->dev->isp_opened && st->dev->conn && st->running) {
+                    struct __attribute__((packed)) {
+                        uint32_t r; uint16_t op, pad; uint32_t ch;
+                        uint8_t posb; uint8_t pad2[3]; uint32_t cmdid;
+                    } c0702 = {0, 0x0702, 0, st->channel, (uint8_t)pos, {0, 0, 0}, (uint32_t)cmdid};
+                    isp_send_cmd(st->dev->conn, &c0702, sizeof(c0702), "ManualFocusNow(0x0702)");
+                    s_last_manual_ns = p_FigHostTimeToNanoseconds(mach_absolute_time());
+                }
+                pthread_mutex_unlock(&st->dev->isp_lock);
+            }
+        }
+        h6log("[h6isp] Stream[%u] SetProperty(%s) -> ManualFocus pos=%d cmd=%d\n",
+              st->channel, kname, pos, cmdid);
         return 0;
     }
 
