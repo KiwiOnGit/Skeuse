@@ -747,7 +747,7 @@ if [ "$CELLULAR" = 1 ]; then
     install -m 755 "$REPO/tools/ondevice/commcenter/skeuse-cellular" "$ROOTFS/usr/libexec/skeuse-cellular"
     extensions="$ROOTFS/usr/share/skeuse/cellular"
     install -d "$extensions"
-    for ext in SkeuseCTShared SkeuseCTSignal; do
+    for ext in SkeuseCTShared SkeuseCTSignal SkeuseCTSMS; do
         install -m 755 "$REPO/tools/ondevice/out/commcenter/$ext.dylib" "$extensions/"
         install -m 644 "$REPO/tools/ondevice/out/commcenter/$ext.plist" "$extensions/"
     done

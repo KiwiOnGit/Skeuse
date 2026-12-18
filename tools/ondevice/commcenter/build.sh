@@ -22,7 +22,7 @@ case $(uname -s) in
             sign_ios() { ldid -S "$1"; } ;;
     *) echo "Unsupported build host" >&2; exit 1 ;;
 esac
-for src in SkeuseCTShared.m SkeuseCTSignal.c; do
+for src in SkeuseCTShared.m SkeuseCTSignal.c SkeuseCTSMS.c; do
     name=${src%.*}
     compile -target armv7s-apple-ios6.0 -marm -O2 -ffreestanding -fblocks \
         -Wall -Wextra -Werror -Wno-incompatible-sysroot -c "$src" -o "$out/$name.o"
