@@ -32,7 +32,11 @@ this adds what differs on the 6s:
   5. CoreLocation / CoreMotion / locationd: the board name the SE patch put in ("N69") becomes "N71" (both 6s boards).
      Not needed to boot: skipped with a warning when the bytes are not the expected ones (or codesign is missing).
 
-Not done yet: Bluetooth (/etc/bluetool firmware + scripts are the SE's BCM43452), AOP firmware, camera, cellular.
+  6. Full screen: the SkeuseFullScreen Substrate tweak, so apps use the whole 6s panel.
+  7. Camera: H6ISP.mediacapture built from tools/ondevice/h6isp_mediacapture.c (6s rear orientation + autofocus).
+     Needs a Mac with Xcode tools; skipped with a warning otherwise.
+
+Not done yet: Bluetooth (/etc/bluetool firmware + scripts are the SE's BCM43452), AOP firmware, cellular.
 --owners: the owners.json overlay.py wrote; entries for every added file are put in it (root:wheel).
 """
 import argparse
@@ -54,6 +58,7 @@ MTPROPS_SRC = "usr/share/firmware/multitouch/N71.mtprops"
 WIFI = "usr/share/firmware/wifi"
 DSC = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7s"
 LOCATIOND = "usr/libexec/locationd"
+CAMERA = "System/Library/MediaCapture/H6ISP.mediacapture"
 CAPS = ("N71AP.plist", "N71mAP.plist", "N71DEV.plist", "N71mDEV.plist", "iPhone8,1.plist")
 # The sites patch_dyld_cache_16k.py / patch_locationd_n69.py set to "N69\0" (were the unused "N43\0").
 BOARD_SITES = [(DSC, 0x165CC5E, "CoreLocation CLPlatformInfo"), (DSC, 0x17770E1, "CoreMotion CLPlatformInfo"),
@@ -225,6 +230,31 @@ class Port:
         self.copy(plist, f"{DL}/{FS_PLIST}", 0o644)
         self.say(f"full-screen: {FS_DYLIB} + {FS_PLIST} -> {DL} (iPhone 6s only)")
 
+    # 7
+    def camera(self):
+        """Install the camera plugin built from tools/ondevice/h6isp_mediacapture.c. The overlay's copy rotates the
+        rear camera for the SE, so on the 6s its preview is upside down and it lacks the 6s autofocus. Built here
+        from source each time, so a stale tools/ondevice/out/ build is never installed."""
+        ondev = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ondevice")
+        src, tbd = os.path.join(ondev, "h6isp_mediacapture.c"), os.path.join(ondev, "tbd", "libSystem.tbd")
+        if self.dry or not shutil.which("xcrun") or not shutil.which("codesign"):
+            self.warn("camera plugin not built (needs a Mac with Xcode tools); the rear camera stays upside down")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            obj, out = os.path.join(td, "h6isp.o"), os.path.join(td, "H6ISP.mediacapture")
+            steps = [["xcrun", "clang", "-target", "armv7s-apple-ios6.0", "-O2", "-marm", "-fno-stack-protector",
+                      "-c", src, "-o", obj],
+                     ["xcrun", "ld", "-arch", "armv7s", "-dylib", "-platform_version", "ios", "6.0", "6.0",
+                      "-install_name", "/" + CAMERA, "-exported_symbol", "_H6ISPCaptureDeviceCreate", "-o", out, obj, tbd],
+                     ["codesign", "-f", "-s", "-", out]]
+            for cmd in steps:
+                r = subprocess.run(cmd, capture_output=True)
+                if r.returncode != 0:
+                    self.warn(f"camera plugin build failed ({cmd[1]}): " + r.stderr.decode(errors="replace")[-200:])
+                    return
+            self.copy(out, CAMERA, 0o755)
+        self.say(f"camera: {CAMERA} built from tools/ondevice/h6isp_mediacapture.c (6s rear orientation + autofocus)")
+
     def run(self):
         self.capabilities()
         self.aliases()
@@ -232,6 +262,7 @@ class Port:
         self.wifi()
         self.board_names()
         self.fullscreen()
+        self.camera()
         if self.owners_path and not self.dry:
             tmp = self.owners_path + ".tmp"
             with open(tmp, "w") as f:
