@@ -293,3 +293,29 @@ which the user judged worse than the single + gap. The on-screen keyboard sits a
 either width; full-width was chosen for the look, not to fix that. Flipping back to 320pt is a one-line
 change to the `kFourInch` table. A user-selectable display app / .deb was considered and set aside (no
 PreferenceLoader on the port; a from-scratch GUI app was disproportionate).
+
+## RESOLVED: Bluetooth via the 6s's own firmware and BlueTool scripts (2026-12-18)
+
+BTServer crashed in its `BT PowerMgr` thread (SIGSEGV) about every 12 seconds, and Settings could not switch
+Bluetooth on. iOS 6 BlueTool runs `/etc/bluetool/<product-id>.{boot,init,deepsleep}.script`, where the name is
+the device tree's `/product/product-id` in hex (the same key MobileGestalt's board table uses). The overlay
+only has the SE's two ids (62374b79... N69AP, bd44635a... N69uAP) and the SE's BCM43452A2 ("Hans")
+firmware, so on the 6s no script ran and the chip was never set up.
+
+The 6s has a BCM4350C5 in an Albarossa module (its Wi-Fi firmware is `C-4350__s-C5/albarossa.trx`;
+`skeuse_wifiloader` loads `P-albarossa_M-BLMA_V-m__m-5.5.txt` on the test phone, `V-m` = Murata). iOS 10.2.1's
+BlueTool (the same file in the 6s and SE IPSWs) carries the HCDs for every board, back to back, each ending in
+the `LAUNCH_RAM` command (`4e fc 04 ff ff ff ff`): Albarossa Murata at 0x2227cc (78093 bytes) and Albarossa
+USI at 0x2358da (78094). Scanning for those chains finds the SE's three at exactly the offsets
+prepare_se_rootfs.sh uses.
+
+Fix, in `port_rootfs_6s.py` (step 8): both Albarossa HCDs, and the SE's scripts (iOS 10 BlueTool's own
+template) with the Murata HCD, as `58d9c8f15fe9815df57e1e03ee6c1c54214bcbe2.*` (N71AP; read on the live phone
+and from DeviceTree.n71ap) with `cf6ae0d725548493801a64450abffb4626a6dc34.*` (N71mAP, from DeviceTree.n71map)
+linking to them. Like the SE's, the script always loads the Murata build: the module vendor is only known to
+the running Wi-Fi driver.
+
+Tested on the N71AP phone (Murata module), files copied over SSH and BlueTool + BTServer restarted: no more
+BTServer crashes, and Settings switches Bluetooth on and works. Not tested: N71mAP, a USI module, AirPods audio
+(libSkeuSEBTFix is loaded but untested on this chip), or the step in a full SkeuseManager build (run on a test
+tree, its files are byte-identical to the ones on the phone).

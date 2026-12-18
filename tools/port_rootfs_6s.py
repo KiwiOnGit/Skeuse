@@ -35,11 +35,17 @@ this adds what differs on the 6s:
   6. Full screen: the SkeuseFullScreen Substrate tweak, so apps use the whole 6s panel.
   7. Camera: H6ISP.mediacapture built from tools/ondevice/h6isp_mediacapture.c (6s rear orientation + autofocus).
      Needs a Mac with Xcode tools; skipped with a warning otherwise.
+  8. Bluetooth: the 6s's BCM4350C5 (Albarossa) HCD firmware, taken out of the 6s's iOS 10.2.1 BlueTool, and
+     /etc/bluetool/<product-id>.{boot,init,deepsleep}.script for N71AP and N71mAP (iOS 6 BlueTool looks the scripts
+     up by the device tree's /product/product-id; the overlay only has the SE's). Like the SE's, the boot script
+     always loads the Murata build; the USI build is installed next to it. Skipped with a warning when BlueTool
+     is not the expected one.
 
-Not done yet: Bluetooth (/etc/bluetool firmware + scripts are the SE's BCM43452), AOP firmware, cellular.
+Not done yet: AOP firmware, cellular.
 --owners: the owners.json overlay.py wrote; entries for every added file are put in it (root:wheel).
 """
 import argparse
+import hashlib
 import os
 import plistlib
 import shutil
@@ -64,6 +70,24 @@ CAPS = ("N71AP.plist", "N71mAP.plist", "N71DEV.plist", "N71mDEV.plist", "iPhone8
 BOARD_SITES = [(DSC, 0x165CC5E, "CoreLocation CLPlatformInfo"), (DSC, 0x17770E1, "CoreMotion CLPlatformInfo"),
                (LOCATIOND, 0x0038A07D, "locationd CLPlatformInfo")]
 N69, N71 = b"N69\0", b"N71\0"
+BT_DIR = "private/etc/bluetool"   # /etc is a link to private/etc; owners.json uses the real path
+BLUETOOL = "usr/sbin/BlueTool"
+# HCD images inside the 6s's iOS 10.2.1 BlueTool (the same file in the SE's 10.2.1): name, offset, size, sha256.
+BT_HCDS = [("BCM4350C5_14.3.188.3719_Albarossa_OS_MUR_BM_MCC_20161108.hcd", 0x2227CC, 78093,
+            "3e33bed930f820f4d26d5f72b00eb24244520d4a3d27d9fa57e1dbf1d07a84e6"),
+           ("BCM4350C5_14.3.188.3720_Albarossa_OS_USI_BM_MCC_20161108.hcd", 0x2358DA, 78094,
+            "4f4e6ca1509f408c1e245c0eec1605117fd0af0405deb88d899c7183ce9b12d3")]
+# /product/product-id from the 10.2.1 DeviceTree.n71ap / .n71map (N71AP read the same on a live 6s).
+BT_IDS = ("58d9c8f15fe9815df57e1e03ee6c1c54214bcbe2", "cf6ae0d725548493801a64450abffb4626a6dc34")
+# Same steps as the SE's scripts in prepare_se_rootfs.sh (iOS 10 BlueTool's own template), with the 6s firmware.
+BT_SLEEP = "bcm -s 0x01,0x00,0x00,0x01,0x01,0x00,0x01,0x00,0x00,0x00,0x00,0x01"
+BT_SCRIPTS = {
+    "boot": ("device -D\nwake on\npower off\nmsleep 100\npower on\nmsleep 100\nhci reset\nbcm -B\nmsleep 200\n"
+             f"bcm -w /etc/bluetool/{BT_HCDS[0][0]}\nmsleep 200\ndevice -s 115200\nmsleep 200\nbcm -B\nmsleep 200\n"
+             f"hci reset\nbcm -A\nbcm -N\n{BT_SLEEP}\nmsleep 200\nquit\n"),
+    "init": "quit\n",
+    "deepsleep": f"device -D -S\nwake on\nhci reset\n{BT_SLEEP}\nwake off\nquit\n",
+}
 
 
 class Port:
@@ -255,6 +279,42 @@ class Port:
             self.copy(out, CAMERA, 0o755)
         self.say(f"camera: {CAMERA} built from tools/ondevice/h6isp_mediacapture.c (6s rear orientation + autofocus)")
 
+    # 8
+    def bluetooth(self):
+        src = os.path.join(self.ios10, BLUETOOL)
+        if not os.path.isfile(src):
+            self.warn(f"bluetooth: {BLUETOOL} missing in --ios10, skipped (Bluetooth stays off)")
+            return
+        data = open(src, "rb").read()
+        blobs = []
+        for name, off, size, sha in BT_HCDS:
+            blob = data[off:off + size]
+            if hashlib.sha256(blob).hexdigest() != sha:
+                self.warn(f"bluetooth: {name} is not at 0x{off:x} in {BLUETOOL}: not the 10.2.1 BlueTool? skipped")
+                return
+            blobs.append((name, blob))
+        if not os.path.isdir(self.s(BT_DIR)):
+            self.mkdirs(BT_DIR)
+        for name, blob in blobs:
+            rel = f"{BT_DIR}/{name}"
+            if not self.dry:
+                with open(self.s(rel), "wb") as f:
+                    f.write(blob)
+                os.chmod(self.s(rel), 0o644)
+            self.own(rel, 0o644, stat.S_IFREG)
+        first, other = BT_IDS
+        for st, text in BT_SCRIPTS.items():
+            rel = f"{BT_DIR}/{first}.{st}.script"
+            if not self.dry:
+                if os.path.lexists(self.s(rel)):
+                    os.remove(self.s(rel))
+                with open(self.s(rel), "w") as f:
+                    f.write(text)
+                os.chmod(self.s(rel), 0o644)
+            self.own(rel, 0o644, stat.S_IFREG)
+            self.link(f"{BT_DIR}/{other}.{st}.script", f"{first}.{st}.script")
+        self.say(f"bluetooth: {', '.join(n for n, _ in blobs)}; scripts for N71AP ({first[:8]}) and N71mAP ({other[:8]})")
+
     def run(self):
         self.capabilities()
         self.aliases()
@@ -263,6 +323,7 @@ class Port:
         self.board_names()
         self.fullscreen()
         self.camera()
+        self.bluetooth()
         if self.owners_path and not self.dry:
             tmp = self.owners_path + ".tmp"
             with open(tmp, "w") as f:

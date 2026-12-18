@@ -48,5 +48,5 @@ used in the target are split where no branch crosses and moved into free gaps. O
 ## Tested
 
 On an iPhone 6s (N71AP, Samsung A9) with the n71 patch: iOS 6.1.4 boots with a live SEP (see
-`sep_live_boot_6s.md`), reaches Setup and the home screen, and touch and the camera work. Bluetooth and cellular
-do not work yet. The n71m patch was made the same way but has not been booted: I have no TSMC 6s.
+`sep_live_boot_6s.md`), reaches Setup and the home screen, and touch, the camera and Bluetooth work. Cellular
+does not work yet. The n71m patch was made the same way but has not been booted: I have no TSMC 6s.
