@@ -16,6 +16,140 @@ static xo active;
 static unsigned generation;
 static unsigned delay = 1;
 static void retry(void);
+static unsigned dataGeneration;
+
+// SpringBoard can start before CommCenter. Its shared CT getter can then
+// keep returning NULL even after registration and a successful data attach.
+static void ignoreEvent(void) {}
+
+static CFDictionaryRef copyCurrentData(void) {
+    typedef struct { int domain, code; } Result;
+    void *(*create)(void *, void (*)(void), void *) =
+        dlsym(RTLD_DEFAULT, "_CTServerConnectionCreate");
+    Result (*readData)(void *, int, CFDictionaryRef *) =
+        dlsym(RTLD_DEFAULT, "_CTServerConnectionCopyDataStatus");
+    if (!create || !readData)
+        return NULL;
+    void *connection = create(NULL, ignoreEvent, NULL);
+    if (!connection)
+        return NULL;
+    CFDictionaryRef info = NULL;
+    Result result = readData(connection, 0, &info);
+    CFRelease(connection);
+    if (result.domain || result.code) {
+        if (info)
+            CFRelease(info);
+        return NULL;
+    }
+    return info;
+}
+
+// SpringBoard periodically resets the modem type and calls its parser with
+// nil to re-read shared CT state. After early startup that lookup can fail
+// even while a separate connection reports an active bearer. Keep one
+// main-thread snapshot and let the native parser handle all indicator values.
+typedef int (*DataParser)(void *, void *, CFDictionaryRef);
+static DataParser nativeParser;
+static int (*onMainThread)(void);
+static CFTypeRef (*retainInfo)(CFTypeRef);
+static CFDictionaryRef latestData;
+
+static void clearData(void) {
+    if (latestData)
+        CFRelease(latestData);
+    latestData = NULL;
+}
+
+static int parseData(void *manager, void *selector, CFDictionaryRef info) {
+    if (onMainThread()) {
+        if (!info)
+            info = latestData;
+        else if (info != latestData) {
+            CFDictionaryRef next = retainInfo(info);
+            clearData();
+            latestData = next;
+        }
+    }
+    return nativeParser(manager, selector, info);
+}
+
+static void installParser(void *method) {
+    if (nativeParser)
+        return;
+    const char *(*encoding)(void *) = dlsym(RTLD_DEFAULT, "method_getTypeEncoding");
+    DataParser (*replace)(void *, DataParser) = dlsym(RTLD_DEFAULT, "method_setImplementation");
+    onMainThread = dlsym(RTLD_DEFAULT, "pthread_main_np");
+    retainInfo = dlsym(RTLD_DEFAULT, "CFRetain");
+    if (!encoding || !replace || !onMainThread || !retainInfo)
+        return;
+    const char *types = encoding(method);
+    if (types && !strcmp(types, "i12@0:4@8"))
+        nativeParser = replace(method, parseData);
+}
+
+// Posting the notification alone leaves the cold-start cache empty. Let
+// SpringBoard interpret the carrier's indicator and overrides on its UI thread.
+static void updateDisplay(CFDictionaryRef info) {
+    void *(*getClass)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
+    void *(*selector)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
+    void *(*instanceMethod)(void *, void *) = dlsym(RTLD_DEFAULT, "class_getInstanceMethod");
+    void *(*classMethod)(void *, void *) = dlsym(RTLD_DEFAULT, "class_getClassMethod");
+    void *send = dlsym(RTLD_DEFAULT, "objc_msgSend");
+    if (!getClass || !selector || !instanceMethod || !classMethod || !send)
+        return;
+    void *cls = getClass("SBTelephonyManager");
+    void *shared = selector("sharedTelephonyManager");
+    void *update = selector("_updateModemDataConnectionTypeWithCTInfo:");
+    void *post = selector("_postDataConnectionTypeChanged");
+    void *type = selector("dataConnectionType");
+    if (!cls || !classMethod(cls, shared) || !instanceMethod(cls, update) ||
+        !instanceMethod(cls, post) || !instanceMethod(cls, type))
+        return;
+    void *manager = ((void *(*)(void *, void *))send)(cls, shared);
+    if (!manager)
+        return;
+    installParser(instanceMethod(cls, update));
+    ((DataParser)send)(manager, update, info);
+    ((void (*)(void *, void *))send)(manager, post);
+    // The getter also resolves deferred cellular indicator visibility.
+    (void)((int (*)(void *, void *))send)(manager, type);
+}
+
+// A data notification can precede the new packet state. Coalesce bursts and
+// read the current indicator off the UI thread after the transition settles.
+static void refreshData(CFStringRef key, CFDictionaryRef (*copyStatus)(void)) {
+    if (!key || !copyStatus)
+        return;
+    unsigned token = ++dataGeneration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), queue, ^{
+      if (token != dataGeneration)
+          return;
+      dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        CFDictionaryRef info = copyCurrentData();
+        // Keep the legacy lookup on the worker even when the fresh read succeeds.
+        CFDictionaryRef shared = copyStatus();
+        if (!info)
+            info = shared;
+        else if (shared)
+            CFRelease(shared);
+        dispatch_async(queue, ^{
+          if (token != dataGeneration || !info || CFGetTypeID(info) != CFDictionaryGetTypeID()) {
+              if (info)
+                  CFRelease(info);
+              if (token == dataGeneration)
+                  dispatch_async(dispatch_get_main_queue(), ^{ clearData(); });
+              return;
+          }
+          dispatch_async(dispatch_get_main_queue(), ^{
+            CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), key, NULL, info, true);
+            updateDisplay(info);
+            CFRelease(info);
+          });
+        });
+      });
+    });
+}
+
 static int subscribe(void) {
     static void *ct, *x;
     if (!ct)
@@ -27,6 +161,8 @@ static int subscribe(void) {
     CFStringRef *cell = dlsym(ct, "kCTRegistrationCellChangedNotification");
     CFStringRef *reg = dlsym(ct, "kCTRegistrationStatusChangedNotification");
     CFStringRef *name = dlsym(ct, "kCTRegistrationOperatorNameChangedNotification");
+    CFStringRef *dataStatus = dlsym(ct, "kCTRegistrationDataStatusChangedNotification");
+    CFDictionaryRef (*copyData)(void) = dlsym(ct, "CTRegistrationCopyDataStatus");
     CFStringRef *statusKey = dlsym(ct, "kCTRegistrationStatus");
     CFStringRef (*readStatus)(void) = dlsym(ct, "CTRegistrationGetStatus");
     if (!reg || !name || !statusKey || !readStatus || !*reg || !*name || !*statusKey)
@@ -71,6 +207,8 @@ static int subscribe(void) {
           return;
       if (xpc_get_type(e) != dict) {
           active = NULL;
+          dispatch_async(dispatch_get_main_queue(), ^{ clearData(); });
+          ++dataGeneration;
           ++generation;
           xpc_connection_cancel(c);
           xpc_release(c);
@@ -79,12 +217,22 @@ static int subscribe(void) {
       }
       delay = 1;
       int64_t id = xpc_dictionary_get_int64(e, "kNotificationEvent");
-      if (id != 16 && id != 43 && id != 47 && id != 45)
-          return;
-
-      if (id == 47)
+      if (id == 47) {
           ++generation;
-      CFStringRef key = id == 16 ? *sig : id == 43 ? *cell : id == 47 ? *reg : id == 45 ? *name : NULL;
+          // Registration may finish after the route was published at boot.
+          refreshData(dataStatus ? *dataStatus : NULL, copyData);
+      }
+      CFStringRef key;
+      switch (id) {
+      case 16: key = *sig; break;
+      case 43: key = *cell; break;
+      case 45: key = *name; break;
+      case 47: key = *reg; break;
+      case 55:
+          refreshData(dataStatus ? *dataStatus : NULL, copyData);
+          return;
+      default: return;
+      }
       if (!key)
           return;
       xo data = xpc_dictionary_get_value(e, "kNotificationDict");
@@ -110,13 +258,28 @@ static int subscribe(void) {
     xpc_connection_send_message(c, who);
     xpc_release(who);
     // iOS 10 wire IDs for signal, cell, registration and operator name.
-    const int ids[] = {16, 43, 47, 45};
+    // Registration data status is event 55 on iOS 10 and event 48 on iOS 6.
+    // Preserve the carrier's indicator and override fields verbatim.
+    const int ids[] = {16, 43, 47, 45, 55};
     for (unsigned i = 0; i < sizeof(ids) / sizeof(*ids); i++) {
         xo m = xpc_dictionary_create(NULL, NULL, 0);
         xpc_dictionary_set_string(m, "kRequest", "kRegisterNotification");
         xpc_dictionary_set_int64(m, "kEvent", ids[i]);
         xpc_connection_send_message(c, m);
         xpc_release(m);
+    }
+    // The packet route can change without a matching registration event.
+    // Register once per SpringBoard process, including across CT reconnects.
+    static int watching;
+    if (!watching && dataStatus && *dataStatus && copyData) {
+        int token;
+        uint32_t (*watch)(const char *, int *, dispatch_queue_t, void (^)(int)) =
+            dlsym(x, "notify_register_dispatch");
+        if (watch)
+            watching = watch("com.apple.system.config.network_change", &token, queue, ^(int unused) {
+              (void)unused;
+              refreshData(*dataStatus, copyData);
+            }) == 0;
     }
     // Recover an already registered network if check-in raced the subscription.
     unsigned token = generation;
@@ -138,6 +301,8 @@ static int subscribe(void) {
               CFRelease(info);
               return;
           }
+          // Keep the same ordering when we recover a missed registration.
+          refreshData(dataStatus ? *dataStatus : NULL, copyData);
           dispatch_async(dispatch_get_main_queue(), ^{
             CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), *reg, NULL, info,
                                                  true);
