@@ -40,6 +40,11 @@ this adds what differs on the 6s:
      up by the device tree's /product/product-id; the overlay only has the SE's). Like the SE's, the boot script
      always loads the Murata build; the USI build is installed next to it. Skipped with a warning when BlueTool
      is not the expected one.
+  9. 4" artwork: the iOS 6 base (the iPhone 5's) ships some full-screen images only as -568h@2x. SpringBoard asks
+     the 6s for <name>-667h-375w@2x (SBModifiedFullscreenImageNameForName), so the app switcher, folders and
+     Notification Center got no linen: each -568h image in SpringBoard.app gets -667h-375w links. Apps look up
+     the plain name instead: Compass gets Background@2x.png (as prepare_se_rootfs.sh step 5b1 does for new
+     releases). The SE asks for neither name.
 
 Not done yet: AOP firmware, cellular.
 --owners: the owners.json overlay.py wrote; entries for every added file are put in it (root:wheel).
@@ -65,6 +70,8 @@ WIFI = "usr/share/firmware/wifi"
 DSC = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7s"
 LOCATIOND = "usr/libexec/locationd"
 CAMERA = "System/Library/MediaCapture/H6ISP.mediacapture"
+COMPASS = "Applications/Compass.app"
+TALL, SIXS = "-568h@2x", "-667h-375w@2x"   # SpringBoard's image name suffix on the SE / on the 6s (375x667pt)
 CAPS = ("N71AP.plist", "N71mAP.plist", "N71DEV.plist", "N71mDEV.plist", "iPhone8,1.plist")
 # The sites patch_dyld_cache_16k.py / patch_locationd_n69.py set to "N69\0" (were the unused "N43\0").
 BOARD_SITES = [(DSC, 0x165CC5E, "CoreLocation CLPlatformInfo"), (DSC, 0x17770E1, "CoreMotion CLPlatformInfo"),
@@ -315,6 +322,22 @@ class Port:
             self.link(f"{BT_DIR}/{other}.{st}.script", f"{first}.{st}.script")
         self.say(f"bluetooth: {', '.join(n for n, _ in blobs)}; scripts for N71AP ({first[:8]}) and N71mAP ({other[:8]})")
 
+    # 9
+    def tall_artwork(self):
+        links = 0
+        for name in sorted(os.listdir(self.s(SB))):
+            if TALL not in name or not name.endswith(".png"):
+                continue
+            for alias in dict.fromkeys((name.replace(TALL, SIXS), name.replace(TALL, SIXS).replace("~iphone", ""))):
+                if not os.path.lexists(self.s(f"{SB}/{alias}")):
+                    self.link(f"{SB}/{alias}", name)
+                    links += 1
+        self.say(f"4\" artwork: {links} SpringBoard -667h-375w links")
+        src = f"{COMPASS}/Background-568h@2x.png"
+        if os.path.isfile(self.s(src)) and not os.path.lexists(self.s(f"{COMPASS}/Background@2x.png")):
+            self.link(f"{COMPASS}/Background@2x.png", "Background-568h@2x.png")
+            self.say("4\" artwork: Compass Background@2x.png")
+
     def run(self):
         self.capabilities()
         self.aliases()
@@ -324,6 +347,7 @@ class Port:
         self.fullscreen()
         self.camera()
         self.bluetooth()
+        self.tall_artwork()
         if self.owners_path and not self.dry:
             tmp = self.owners_path + ".tmp"
             with open(tmp, "w") as f:

@@ -319,3 +319,23 @@ Tested on the N71AP phone (Murata module), files copied over SSH and BlueTool + 
 BTServer crashes, and Settings switches Bluetooth on and works. Not tested: N71mAP, a USI module, AirPods audio
 (libSkeuSEBTFix is loaded but untested on this chip), or the step in a full SkeuseManager build (run on a test
 tree, its files are byte-identical to the ones on the phone).
+
+## RESOLVED: no linen in the app switcher, folders and Notification Center (2026-12-18)
+
+The app switcher tray was black, open folders had no linen behind them, and Notification Center was
+see-through. The iOS 6 base (the iPhone 5's 6.1.4) ships SpringBoard's full-screen art only as
+`-568h@2x` (`FolderSwitcherBG`, `BulletinListLinen`, `BuddyLinen`, `DefaultCameraUI`, `logoFlareAnim_*`).
+SpringBoard names it through `SBModifiedFullscreenImageNameForName`, which on the 6s asks for
+`<name>-667h-375w@2x`, not `-568h` or the plain name. Plain `@2x` links (the Compass fix) changed nothing.
+The cause was found with a throwaway ASL reader (asl_search for Sender=SpringBoard; the phone has no syslog
+file), which showed `SBCreateResourceImageWithoutCaching ... Could not open image
+"FolderSwitcherBG-667h-375w@2x" in the SpringBoard bundle`, then `Unable to create linen strip index`.
+
+Fix, `port_rootfs_6s.py` step 9: every `-568h@2x` png in SpringBoard.app gets `-667h-375w@2x` links (with and
+without `~iphone`), 79 in all. The same step links Compass's plain `Background@2x.png` (the 5b1 fix in
+prepare_se_rootfs.sh, which only reaches installs once a release's overlay is built with it).
+
+Tested on the N71AP phone with the links made over SSH and SpringBoard restarted: the app switcher, folders
+and Notification Center show their linen, and Compass its wood background. The step was run on a tree with
+the stock 6.1.4 SpringBoard.app and Compass.app file names and makes the same 80 links. Not checked on screen:
+Setup (`BuddyLinen`), the lock-screen camera grabber (`DefaultCameraUI`) and the logo flare animation.
