@@ -551,8 +551,8 @@ static void skeuse_maps_init(void) {
 
     int (*open_)(const char *, int, ...) = (int (*)(const char *, int, ...))dlsym(RTLD_DEFAULT, "open");
     if (!open_) return;
-    int off = open_(OFF_PATH, 0);
-    if (off >= 0) { close(off); return; }
+    extern int skeuse_enh_disabled(const char *key, const char *tmp_off);
+    if (skeuse_enh_disabled("maps", OFF_PATH)) return;
 
     static const struct { void **p; const char *n; } sym[] = {
         { (void **)&R.getClass, "objc_getClass" }, { (void **)&R.sel, "sel_registerName" },

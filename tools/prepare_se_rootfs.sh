@@ -19,8 +19,13 @@
 # on a first-generation iPhone SE (2016, Apple A9 S8000 N69uAP / S8003 N69AP)
 set -euo pipefail
 
-if [ $# -lt 1 ]; then
-    echo "Usage: $0 <rootfs_dir> [root_dev=/dev/disk0s2] [data_dev=/dev/disk0s3]" >&2
+CELLULAR=0
+if [ "${1:-}" = --stage-cellular ]; then
+    CELLULAR=1
+    shift
+fi
+if [ $# -lt 1 ] || [[ "$1" == --* ]]; then
+    echo "Usage: $0 [--stage-cellular] <rootfs_dir> [root_dev=/dev/disk0s2] [data_dev=/dev/disk0s3]" >&2
     exit 1
 fi
 
@@ -28,6 +33,14 @@ ROOTFS="$1"
 ROOT_DEV="${2:-/dev/disk0s2}"
 DATA_DEV="${3:-/dev/disk0s3}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+
+CC10="$REPO/deploy/commcenter10"
+if [ "$CELLULAR" = 1 ]; then
+    for input in usr/libexec/skeuse_commcenter10 commcenter10.entitlements.plist; do
+        [ -f "$CC10/$input" ] && [ -x "$CC10/usr/libexec/skeuse_commcenter10" ] || { echo "Run tools/ondevice/cc10_build.sh first" >&2; exit 1; }
+    done
+    "$REPO/tools/ondevice/commcenter/build.sh"
+fi
 
 echo "=== Preparing Project Skeuse iOS 6.1.4 rootfs at: $ROOTFS ==="
 
@@ -399,6 +412,21 @@ EOF
     done
 fi
 
+# 3g2. AirPods: libSkeuSEBTFix (A2DP timestamp clock + hands-free AT line end) goes into BTServer only.
+#      Without it AirPods go silent after a pause or song change and drop the hands-free channel.
+BT_PLIST="$ROOTFS/System/Library/LaunchDaemons/com.apple.BTServer.plist"
+if [ -f "$BT_PLIST" ] && [ -f "$REPO/deploy/se_hardware/usr/lib/libSkeuSEBTFix.dylib" ]; then
+    python3 - "$BT_PLIST" <<'PY'
+import os, plistlib, sys
+p = sys.argv[1]; mode = os.stat(p).st_mode & 0o777
+d = plistlib.load(open(p, "rb"))
+env = d.setdefault("EnvironmentVariables", {})
+if env.get("DYLD_INSERT_LIBRARIES") != "/usr/lib/libSkeuSEBTFix.dylib":
+    env["DYLD_INSERT_LIBRARIES"] = "/usr/lib/libSkeuSEBTFix.dylib"
+    plistlib.dump(d, open(p, "wb"), fmt=plistlib.FMT_BINARY); os.chmod(p, mode)
+PY
+fi
+
 # 3h. Disable CaptiveNetworkSupport configd plugin (Round 9): otherwise it pins
 #     State:/Network/Interface/en0/__SERVICE__ PrimaryRank=Never and blocks Global IPv4/DNS.
 echo "[3h/6] Disabling CaptiveNetworkSupport configd plugin..."
@@ -695,19 +723,27 @@ fi
 #      iOS 6 lockdownd has none. Same set iOS 10.2.1 lockdownd carries.
 ldid -S"$REPO/tools/ondevice/lockdownd.ent.plist" "$LD"
 
-# 5b4. iOS 10 CommCenter (commcenter10.md) replaces CommCenterLite and owns the modem (its ABM boots the
-#      Mav10 itself), so skeuse_bbd/skeuse_sahara are parked. Same-named carrier bundles are replaced whole.
-CC10="$REPO/deploy/commcenter10"
+# 5b4. Stage iOS 10 CommCenter for opt-in activation after Setup. Its ABM boots the
+#      Mav10 itself, so skeuse_bbd/skeuse_sahara are parked. Same-named carrier bundles are replaced whole.
 if [ -x "$CC10/usr/libexec/skeuse_commcenter10" ]; then
     echo "[5b4] Installing iOS 10 CommCenter..."
     CB="System/Library/Carrier Bundles/iPhone"
     (cd "$CC10/$CB" && ls -d *.bundle) | while read -r b; do rm -rf "$ROOTFS/$CB/$b"; done
     (cd "$CC10" && COPYFILE_DISABLE=1 tar --no-xattrs -cf - usr System) | (cd "$ROOTFS" && tar -xf -)
-    install -m 755 "$REPO/tools/ondevice/out/skeuse_xpc6launch" "$ROOTFS/usr/libexec/skeuse_xpc6launch"
     install -d "$ROOTFS/usr/share/skeuse"
     install -m 644 "$REPO/work/mnt_ios10/System/Library/CoreServices/SystemVersion.plist" "$ROOTFS/usr/share/skeuse/SystemVersion10.plist"
     mkdir -p "$DPARK"
-    for d in com.apple.CommCenterLite com.skeuse.bbd com.skeuse.sahara; do
+    if [ "$CELLULAR" = 1 ]; then
+        # Keep Lite through Setup. Only native securityd should open the iOS 6 keychain.
+        park=com.skeuse.securityd10
+        radio="$ROOTFS/usr/libexec/skeuse_commcenter10"
+        python3 -I "$REPO/tools/ondevice/commcenter/prepare_radio.py" "$radio"
+        codesign -f -s - --entitlements "$CC10/commcenter10.entitlements.plist" "$radio"
+        mv "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.commcenter10.plist" "$DPARK/"
+    else
+        park=com.apple.CommCenterLite
+    fi
+    for d in "$park" com.skeuse.bbd com.skeuse.sahara; do
         [ -f "$ROOTFS/System/Library/LaunchDaemons/$d.plist" ] && mv -f "$ROOTFS/System/Library/LaunchDaemons/$d.plist" "$DPARK/"
     done
 fi
@@ -716,7 +752,25 @@ fi
 # - VirtualAudio patch: DISABLED (made mediaserverd hang -> SpringBoard respring loop on the phone;
 echo "[5c] Round 6: skeuse_usbprobe + skeuse_wifiloader..."
 python3 "$REPO/tools/patch_standalone_r6.py" "$ROOTFS"
-"$REPO/tools/ondevice/build.sh" >/dev/null
+CELLULAR="$CELLULAR" "$REPO/tools/ondevice/build.sh" >/dev/null
+if [ -x "$CC10/usr/libexec/skeuse_commcenter10" ]; then
+    install -m 755 "$REPO/tools/ondevice/out/skeuse_xpc6launch" "$ROOTFS/usr/libexec/skeuse_xpc6launch"
+fi
+if [ "$CELLULAR" = 1 ]; then
+    # Only the explicit activation step places the startup job in LaunchDaemons.
+    install -m 644 "$REPO/tools/ondevice/commcenter/service.plist" "$ROOTFS/usr/libexec/skeuse_cc_service.plist"
+    install -m 755 "$REPO/tools/ondevice/out/skeuse_xpc6launch" "$ROOTFS/usr/libexec/skeuse_cc_launch"
+    install -m 755 "$REPO/tools/ondevice/out/skeuse_ccwait" "$ROOTFS/usr/libexec/skeuse_ccwait"
+    install -m 755 "$REPO/tools/ondevice/commcenter/skeuse-cellular" "$ROOTFS/usr/libexec/skeuse-cellular"
+    extensions="$ROOTFS/usr/share/skeuse/cellular"
+    install -d "$extensions"
+    for ext in SkeuseCTShared SkeuseCTSignal; do
+        install -m 755 "$REPO/tools/ondevice/out/commcenter/$ext.dylib" "$extensions/"
+        install -m 644 "$REPO/tools/ondevice/out/commcenter/$ext.plist" "$extensions/"
+    done
+    install -m 755 "$REPO/tools/ondevice/skeuse_ccstart.sh" "$ROOTFS/usr/libexec/skeuse_ccstart.sh"
+    install -m 644 "$REPO/tools/ondevice/skeuse_ccstart.plist" "$ROOTFS/usr/libexec/skeuse_ccstart.plist"
+fi
 install -m 755 "$REPO/tools/ondevice/out/skeuse_usbprobe" "$ROOTFS/usr/libexec/skeuse_usbprobe"
 install -m 644 "$REPO/tools/ondevice/com.skeuse.usbprobe.plist" "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.usbprobe.plist"
 #   - skeuse_wifiloader: V3 AppleBCMWLANUserClient firmware loader (iOS 6's wifiFirmwareLoader speaks

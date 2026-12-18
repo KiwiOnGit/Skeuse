@@ -1274,12 +1274,13 @@ static int load_webkit10(void) {
     void *pool = g_wk.poolPush ? g_wk.poolPush() : NULL;
     if (g_wk.WebKitInitialize) g_wk.WebKitInitialize();
     if (g_wk.WebThreadEnable) g_wk.WebThreadEnable();
+    void (*init_sqlite_tracker)(void) = dlsym(h_wc, "_ZN9CyberCore30WebSQLiteDatabaseTrackerClient36sharedWebSQLiteDatabaseTrackerClientEv");
+    if (init_sqlite_tracker) init_sqlite_tracker();
+    void (*init_atoms)(void) = dlsym(h_wc, "_ZN9CyberCore27initializeCommonAtomStringsEv");
+    if (init_atoms) init_atoms();
     register_delegate_classes();
     register_tls_url_protocol();
     g_wk.ready = 1;
-    if (g_wk.WebThreadLock) g_wk.WebThreadLock();
-    apply_global_cache_caps();
-    if (g_wk.WebThreadUnlock) g_wk.WebThreadUnlock();
     if (pool && g_wk.poolPop) g_wk.poolPop(pool);
 
     LOG("CyberKitLegacy 616.1.12 (Safari 16.4) initialized (render=%s, tlsd=%s)",
@@ -1975,7 +1976,7 @@ static void handle_client(int cfd) {
         pfd.events = POLLIN;
         pfd.revents = 0;
 
-        int pr = poll(&pfd, 1, (g_mode == MODE_WEBKIT10) ? 50 : 250);
+        int pr = poll(&pfd, 1, (g_mode == MODE_WEBKIT10) ? 16 : 250);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
@@ -2136,7 +2137,13 @@ static void handle_client(int cfd) {
                 struct skeuse_web_scroll req;
                 memcpy(&req, payload, sizeof(req));
                 webkit10_apply_scroll(t, req.offset_x, req.offset_y);
-                if (render_tab(t) == 0) push_frame_ready(cfd, t);
+                /* Coalesce queued scroll events: only rasterize when no newer event is waiting. */
+                struct pollfd peek = { cfd, POLLIN, 0 };
+                if (poll(&peek, 1, 0) <= 0) {
+                    if (render_tab(t) == 0) push_frame_ready(cfd, t);
+                } else {
+                    t->frame_dirty = 1;
+                }
             }
             break;
         }
@@ -2444,11 +2451,16 @@ static int run_snapshot(const char *url, const char *out_ppm,
 static void *ipc_server_thread(void *arg) {
     int lfd = *(int *)arg;
     while (!g_stop) {
+        if (g_mode == MODE_WEBKIT10 && g_wk.ready && pthread_main_np()) {
+            void *pool = g_wk.poolPush ? g_wk.poolPush() : NULL;
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.020, false);
+            if (pool && g_wk.poolPop) g_wk.poolPop(pool);
+        }
         struct pollfd lpfd;
         lpfd.fd = lfd;
         lpfd.events = POLLIN;
         lpfd.revents = 0;
-        int pr = poll(&lpfd, 1, 200);
+        int pr = poll(&lpfd, 1, 20);
         if (pr <= 0) continue;
 
         int cfd = accept(lfd, NULL, NULL);
@@ -2556,6 +2568,7 @@ int main(int argc, char **argv) {
         close(lfd);
         return 1;
     }
+    chmod(g_sock_path, 0666);
     if (listen(lfd, 4) < 0) {
         LOG("listen() failed: %s", strerror(errno));
         unlink(g_sock_path);
@@ -2569,24 +2582,9 @@ int main(int argc, char **argv) {
         g_render_path == RENDER_LAYER ? "layer" : "wakview",
         g_no_web_tlsd ? "off" : "on");
 
-    pthread_t srv_th;
-    int srv_started = 0;
-    if (pthread_create(&srv_th, NULL, ipc_server_thread, &lfd) == 0) {
-        srv_started = 1;
-    } else {
-        LOG("pthread_create(ipc_server_thread) failed: %s", strerror(errno));
-        unlink(g_sock_path);
-        close(lfd);
-        return 1;
-    }
-
-    while (!g_stop) {
-        void *pool = g_wk.poolPush ? g_wk.poolPush() : NULL;
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.050, false);
-        if (pool && g_wk.poolPop) g_wk.poolPop(pool);
-    }
-
-    if (srv_started) pthread_join(srv_th, NULL);
+    /* Run IPC server directly on the main thread so CyberCore's pthread_main_np() / isMainThread()
+     * assertions hold for all WebView creation, navigation, touch, scroll, and paint operations. */
+    ipc_server_thread(&lfd);
     unlink(g_sock_path);
     close(lfd);
     return 0;

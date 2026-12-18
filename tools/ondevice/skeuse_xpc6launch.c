@@ -184,7 +184,7 @@ static void reply(mach_port_t rp, int64_t err, mach_port_t port, int recv) {
 static int g_trace;
 
 /* Missing services: some clients (IDS) retry a failed lookup in a tight loop. After a few failures
- * the answer for that name is sent 2 s late, from a helper thread, so they back off. */
+ * the answer for that name is delayed (50 ms for CommCenter, 2 s otherwise), from a helper thread, so they back off. */
 #define MAXMISS 64
 static struct { char name[96]; unsigned n; } g_miss[MAXMISS];
 static unsigned miss_count(const char *name) {
@@ -208,7 +208,33 @@ static const char *remap(const char *n) {
     return n;
 }
 
-static void *late_reply(void *rp) { sleep(2); reply((mach_port_t)(uintptr_t)rp, 3, 0, 0); return 0; }
+static int is_commcenter;
+
+/* HideUntilCheckIn protects SpringBoard from synchronous calls to an
+ * unready server. CommCenter also connects to itself during startup.
+ * Allow its check-in to pass through the proxy while the lookup waits.
+ * Bound the wait since early callers can precede initialization itself. */
+static void *self_lookup(void *arg) {
+    mach_port_t port = 0;
+    for (int i = 0; i < 20; i++) {
+        usleep(10000);
+        if (!bootstrap_look_up(bootstrap_port, "com.apple.commcenter.xpc", &port)) {
+            xpc6_log("B self ready after %d ticks\n", i + 1);
+            reply((mach_port_t)(uintptr_t)arg, 0, port, 0);
+            return 0;
+        }
+    }
+    xpc6_log("B self unavailable\n");
+    reply((mach_port_t)(uintptr_t)arg, 3, 0, 0);
+    return 0;
+}
+
+static void *late_reply(void *rp) {
+    if (is_commcenter) usleep(50000);
+    else sleep(2);
+    reply((mach_port_t)(uintptr_t)rp, 3, 0, 0);
+    return 0;
+}
 
 static void *proxy_thread(void *arg) {
     (void)arg;
@@ -243,7 +269,10 @@ static void *proxy_thread(void *arg) {
             unsigned miss = kr ? miss_count(name) : 0;
             if (miss <= 8 || miss % 1000 == 0) xpc6_log("B look_up %s -> %d%s\n", name, kr, miss > 8 ? " (delayed)" : "");
             pthread_t lt;
-            if (miss > 8 && pthread_create(&lt, 0, late_reply, (void *)(uintptr_t)rp) == 0) pthread_detach(lt);
+            if (is_commcenter && kr == 1102 /* BOOTSTRAP_UNKNOWN_SERVICE */ &&
+                !strcmp(name, "com.apple.commcenter.xpc") &&
+                !pthread_create(&lt, 0, self_lookup, (void *)(uintptr_t)rp)) pthread_detach(lt);
+            else if (miss > 8 && pthread_create(&lt, 0, late_reply, (void *)(uintptr_t)rp) == 0) pthread_detach(lt);
             else reply(rp, kr ? 3 /* ESRCH */ : 0, kr ? 0 : port, 0);
         } else if (name && ((sub == 5 && (rt == 205 || rt == 206)) || (sub == 3 && rt == 0x325))) {
             kr = bootstrap_check_in(bootstrap_port, name, &port);
@@ -268,6 +297,8 @@ int main(int argc, char **argv) {
     mkdir("/private/var/skeuse/containers", 0777);
     chmod("/private/var/skeuse/containers", 0777);
     if (argc < 2) return 64;
+    is_commcenter = !strcmp(argv[0], "/usr/libexec/skeuse_cc_launch") &&
+                    !strcmp(argv[1], "/usr/libexec/skeuse_commcenter10");
     g_log = open("/private/var/tmp/xpc6launch.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
     g_trace = access("/private/var/tmp/xpc6_trace", F_OK) == 0;
     if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &g_proxy)) return 70;

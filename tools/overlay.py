@@ -263,7 +263,7 @@ def make(a):
     # modifications on top of the tested tars (see the release notes)
     mods = {}
     if deploy:
-        for rel in ("usr/lib/libSkeuSECompat.dylib", "usr/lib/libSkeuSELockdownShim.dylib"):
+        for rel in ("usr/lib/libSkeuSECompat.dylib", "usr/lib/libSkeuSELockdownShim.dylib", "usr/lib/libSkeuSEBTFix.dylib"):
             mods[rel] = read(os.path.join(deploy, "deploy/se_hardware", rel))
     for n, m, tp in members:
         if n in seen:
@@ -286,6 +286,11 @@ def make(a):
                 import plistlib
                 d = plistlib.loads(data)
                 d.setdefault("EnvironmentVariables", {})["DYLD_INSERT_LIBRARIES"] = "/usr/lib/libSkeuSELockdownShim.dylib"
+                data = plistlib.dumps(d, fmt=plistlib.FMT_BINARY)
+            if n == "System/Library/LaunchDaemons/com.apple.BTServer.plist" and deploy:
+                import plistlib
+                d = plistlib.loads(data)
+                d.setdefault("EnvironmentVariables", {})["DYLD_INSERT_LIBRARIES"] = "/usr/lib/libSkeuSEBTFix.dylib"
                 data = plistlib.dumps(d, fmt=plistlib.FMT_BINARY)
         put(n, m, data, tp)
         kept.add(n)

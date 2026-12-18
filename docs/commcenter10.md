@@ -1,5 +1,8 @@
 # iOS 10.2.1 CommCenter on Skeuse (APPROACHES.md section 13 A)
 
+
+MAJOR BLOCKER: IOS 10 ISERVICES NO LONGER WORKS.
+
 Why: iOS 6 `CommCenterLite` is modem-less, so lockdownd's baseband queries failed (`1.45`) and Setup could not activate. iOS 10's CommCenter drives the Mav10 itself.
 
 **Status (Dec 10): works.** CommCenter10 replaces CommCenterLite, boots the modem (ABM), reads IMEI/MEID, SIM ready, registers (emergency-only until activated). iOS 6 lockdownd gets `BasebandStatus = BBInfoAvailable`, baseband version, IMEI/MEID/ICCID/IMSI/chip ID/master key hash, postponement status `Ready` (check: `/usr/libexec/skeuse_ldval`, prints identifiers as `<present>`).
@@ -57,7 +60,7 @@ Ruled out several leading theories empirically (requests are genuine; sent from 
 Net: a genuine, correctly-formatted, signed, no-lock request is declined by Apple's 2026 server with the generic "restore and install the latest version of iOS" regardless of declared build. Most consistent reading: Apple will not grant a **fresh** activation for iPhone8,4 on this path now (no currently-signed build for it). Likely only path left is reusing the unit's **existing** activation record via `unbrickDevice` (fails now: "Failed to load or validate activation record" -- no stored record; the 10.2.1 data volume is class-key encrypted and reads hang, so the record can't be pulled, per sep_live_boot.md). The user-reported "stock 10.2.1 activated over Wi-Fi" (Dec 8) is unexplained under this reading -- needs confirming whether that was a fresh grant or a cached/existing record. NOTE: `createTunnel1ActivationInfo` intermittently fails "Failed to store UIK" (SecItemAdd -> -25291 errSecNotAvailable) when securityd10's keystore handle goes stale; `launchctl stop com.skeuse.securityd10` then restart mobileactivationd clears it.
 
 ### Dec 11: RESOLVED -- local iOS 6 activation (no Apple, no newer ticket)
-Per user: "just activate the phone ON iOS 6, no getting tickets from a newer version." The iOS 10.2.1-mobileactivationd-against-Apple route is abandoned: iPhone8,4 never shipped iOS 6, so Apple has **no iOS 6 activation record for this chassis** and albert will never grant one -- genuine Apple activation at the iOS 6 level is impossible by construction, independent of all the DISPROVEN theories above. The only in-OS path is iOS 6 lockdownd's **own** activation short-circuit.
+The iOS 10.2.1-mobileactivationd-against-Apple route is abandoned: iPhone8,4 never shipped iOS 6, so Apple has **no iOS 6 activation record for this chassis** and albert will never grant one -- genuine Apple activation at the iOS 6 level is impossible by construction, independent of all the DISPROVEN theories above. The only in-OS path is iOS 6 lockdownd's **own** activation short-circuit.
 
 How lockdownd gates it (static RE of `/usr/libexec/lockdownd`, armv7s): `determine_activation_state_*` asks MobileGestalt **`ShouldHactivate`**; on a production-fused device MG answers false. When true, lockdownd logs "Short circuiting activation state to Activated." and sets ActivationState=Activated, BrickState=false. Not InternalBuild/IsInternal -- traced the live MG queries and lockdownd asks `ShouldHactivate` directly (also HasBaseband x4, ProductType, DeviceClass, SoftwareBehavior, UniqueDeviceIDData).
 

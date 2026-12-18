@@ -7,5 +7,7 @@
 		<string>spi</string>
 		<string>identity</string>
 	</array>
+	<key>com.apple.keystore.escrow.create</key>
+	<true/>
 </dict>
 </plist>

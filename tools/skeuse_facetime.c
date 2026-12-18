@@ -341,8 +341,9 @@ __attribute__((constructor))
 static void skeuse_facetime_init(void) {
     if (!is_target_process()) return;
 
+    extern int skeuse_enh_disabled(const char *key, const char *tmp_off);
     F.access_ = (access_fn)dlsym(RTLD_DEFAULT, "access");
-    if (F.access_ && F.access_(OFF_PATH, F_OK) == 0) return;
+    if (skeuse_enh_disabled("facetime", OFF_PATH)) return;
 
     F.open_       = (open_fn)dlsym(RTLD_DEFAULT, "open");
     F.sha256      = (cc_sha256_fn)dlsym(RTLD_DEFAULT, "CC_SHA256");

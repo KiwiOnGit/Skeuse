@@ -73,7 +73,8 @@ static void sk_add_image(const struct mach_header *mh, intptr_t slide) { (void)m
 
 __attribute__((constructor))
 static void skeuse_ios7api_init(void) {
-    if (sk_off("/private/var/tmp/skeuse_no_ios7api")) return;
+    extern int skeuse_enh_disabled(const char *key, const char *tmp_off);
+    if (skeuse_enh_disabled("ios7api", "/private/var/tmp/skeuse_no_ios7api")) return;
     p_getClass = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
     p_sel = (SEL (*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
     p_msg = (void *(*)(void))dlsym(RTLD_DEFAULT, "objc_msgSend");

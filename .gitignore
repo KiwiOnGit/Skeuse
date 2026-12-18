@@ -4,6 +4,7 @@ ipsw/
 emu/
 tools/venv/
 tools/ondevice/out/
+tools/ondevice/ios7/out/
 tools/ondevice/bearssl/build/
 
 # Extracted Apple binaries, firmware, kernelcaches, DeviceTrees, user payloads
