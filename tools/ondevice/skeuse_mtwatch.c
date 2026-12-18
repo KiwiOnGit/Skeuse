@@ -22,6 +22,8 @@
  * (what a lock/unlock does), which makes MultitouchHID apply its detection mode.
  * Runs without libSkeuSECompat (its plist clears DYLD_INSERT_LIBRARIES): with it injected,
  * IOServiceGetMatchingServices fails with 0xE00002C7 in this job and no device is found.
+ * Also: after the screen has been off for a while the controller sometimes doesn't come back (touch dead,
+ * nothing restarted). On a wake after >= LONG_SLEEP s of screen-off, power-cycle it the same way.
  * Off switch: /private/var/tmp/skeuse_mtwatch_off */
 #include <dlfcn.h>
 #include <stdio.h>
@@ -29,6 +31,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/sysctl.h>
+#include <notify.h>
+#include <time.h>
+#define LONG_SLEEP 180
 typedef void *MTDeviceRef;
 typedef const void *CFArrayRef;
 static MTDeviceRef (*create)(void);
@@ -65,8 +70,28 @@ static pid_t find_pid(const char *name) {
     return pid;
 }
 
+static void *mth;
+static void log_health(MTDeviceRef d, const char *when) {
+    int (*alive)(MTDeviceRef) = dlsym(mth, "MTDeviceIsAlive"), (*ready)(MTDeviceRef) = dlsym(mth, "MTDeviceDriverIsReady");
+    int (*avail)(MTDeviceRef) = dlsym(mth, "MTDeviceIsAvailable"), (*crit)(MTDeviceRef, unsigned *) = dlsym(mth, "MTDeviceGetCriticalErrors");
+    unsigned e = 0; if (crit) crit(d, &e);
+    printf("skeuse_mtwatch: %s: alive %d available %d ready %d criticalErrors 0x%x\n", when,
+           alive ? alive(d) : -1, avail ? avail(d) : -1, ready ? ready(d) : -1, e);
+}
+static void cycle(int (*setpow)(MTDeviceRef, int), const char *why) {
+    MTDeviceRef d = NULL; int tries = 0, how = 0;
+    for (; tries < 10 && !(d = get_device(&how)); tries++) sleep(1);
+    if (!d) { printf("skeuse_mtwatch: no multitouch device after %d tries\n", tries); fflush(stdout); return; }
+    log_health(d, why);
+    int a = setpow(d, 0);
+    usleep(300000);
+    int b = setpow(d, 1);
+    printf("skeuse_mtwatch: %s, touch controller power-cycled (%d,%d) after %d retries\n", why, a, b, tries);
+    fflush(stdout);
+}
+
 int main(void) {
-    void *h = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_NOW);
+    void *h = mth = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_NOW);
     create = h ? dlsym(h, "MTDeviceCreateDefault") : NULL;
     createList = h ? dlsym(h, "MTDeviceCreateList") : NULL;
     void *cf = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_NOW);
@@ -78,8 +103,23 @@ int main(void) {
       printf("skeuse_mtwatch: started, device at start %p (method %d)\n", t, how); fflush(stdout); }
     /* a SpringBoard restart alone (backboardd surviving) also leaves touch dead until a power-cycle */
     pid_t last_bb = find_pid("backboardd"), last_sb = find_pid("SpringBoard");   /* the ones running at our start are left alone */
-    for (;;) {
-        sleep(2);
+    int disp_tok = -1; uint64_t disp = 1; time_t off_since = 0;
+    notify_register_check("com.apple.iokit.hid.displayStatus", &disp_tok);   /* backboardd posts 0/1 */
+    for (unsigned n = 0;; n++) {
+        usleep(500000);
+        if (disp_tok >= 0) {   /* screen wake after a long sleep */
+            uint64_t st = disp; notify_get_state(disp_tok, &st);
+            if (st == 0 && disp != 0) off_since = time(NULL);
+            if (st != 0 && disp == 0 && off_since) {
+                long off = (long)(time(NULL) - off_since);
+                if (off >= LONG_SLEEP && access("/private/var/tmp/skeuse_mtwatch_off", 0) != 0) {
+                    char why[64]; snprintf(why, sizeof why, "screen on after %ld s off", off);
+                    cycle(setpow, why);
+                }
+            }
+            disp = st;
+        }
+        if (n % 4) continue;   /* pid check every 2 s */
         pid_t bb = find_pid("backboardd"), sb = find_pid("SpringBoard");
         int bb_new = bb > 0 && bb != last_bb, sb_new = sb > 0 && sb != last_sb;
         if (bb > 0) last_bb = bb;
@@ -90,14 +130,7 @@ int main(void) {
         sleep(3);   /* let MultitouchHID open the device and defer its detection mode */
         if (access("/private/var/tmp/skeuse_mtwatch_off", 0) == 0) continue;
         if (find_pid(who) != p) continue;
-        MTDeviceRef d = NULL;
-        int tries = 0, how = 0;
-        for (; tries < 10 && !(d = get_device(&how)); tries++) sleep(1);
-        if (!d) { printf("skeuse_mtwatch: no multitouch device after %d tries\n", tries); fflush(stdout); continue; }
-        int a = setpow(d, 0);
-        usleep(300000);
-        int b = setpow(d, 1);
-        printf("skeuse_mtwatch: %s pid %d started, touch controller power-cycled (%d,%d) after %d retries\n", who, (int)p, a, b, tries);
-        fflush(stdout);
+        char why[64]; snprintf(why, sizeof why, "%s pid %d started", who, (int)p);
+        cycle(setpow, why);
     }
 }
