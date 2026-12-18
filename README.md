@@ -19,6 +19,7 @@ Use **[Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager)**: it downloa
 | Device | Chip | iOS Versions | State |
 |---|---|---|---|
 | iPhone SE (1st gen, `n69` / `iPhone8,4`) | A9 | iOS 6.1.4, iOS 7.1.2 | Supported |
+| iPhone 6s (`n71` / `iPhone8,1`) | A9 | iOS 6.1.4 | Experimental, see [docs/kernel_6s.md](docs/kernel_6s.md) |
 | Additional devices & processors | — | — | Planned |
 
 ---
