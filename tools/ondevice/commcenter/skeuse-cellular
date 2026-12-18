@@ -19,14 +19,20 @@ saved=/.skeuse_backup/CommCenterLite.before-cc10
 start=/usr/libexec/skeuse_ccstart.plist
 src=/usr/share/skeuse/cellular
 dst=/Library/MobileSubstrate/DynamicLibraries
-files="SkeuseCTShared.dylib SkeuseCTShared.plist SkeuseCTSignal.dylib SkeuseCTSignal.plist"
+files="SkeuseCTShared.dylib SkeuseCTShared.plist SkeuseCTSignal.dylib SkeuseCTSignal.plist SkeuseCTSMS.dylib SkeuseCTSMS.plist"
 
 fail() { echo "$*" >&2; exit 1; }
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
-owned() { [ -L "$dst/$1" ] && [ "$(readlink "$dst/$1")" = "$src/$1" ]; }
+linked() { [ -L "$dst/$1" ] && [ "$(readlink "$dst/$1")" = "$src/$1" ]; }
+installed() {
+    case "$1" in
+        *.dylib) [ ! -L "$dst/$1" ] && [ -f "$dst/$1" ] && cmp -s "$src/$1" "$dst/$1" ;;
+        *) linked "$1" ;;
+    esac
+}
 unlink_extensions() {
     for file in $files; do
-        if owned "$file"; then rm "$dst/$file"; fi
+        if linked "$file" || installed "$file"; then rm "$dst/$file"; fi
     done
 }
 
@@ -46,7 +52,7 @@ else
     fail "Unexpected CommCenter configuration. Check the launch jobs and backup."
 fi
 case "$1:$state" in
-    status:*|enable:enabled|disable:disabled) echo "$state"; exit 0 ;;
+    status:*|disable:disabled) echo "$state"; exit 0 ;;
 esac
 
 if [ "$1" = enable ]; then
@@ -57,22 +63,46 @@ if [ "$1" = enable ]; then
     ! exists "$jobs/com.skeuse.securityd10.plist" || fail "Incompatible securityd10 job"
     for file in $files; do
         [ -s "$src/$file" ] || fail "Missing $file"
-        if exists "$dst/$file" && ! owned "$file"; then fail "Existing $file"; fi
+        if exists "$dst/$file" && ! linked "$file"; then
+            [ "$state" = enabled ] && installed "$file" || fail "Existing $file"
+        fi
     done
     mkdir -p "$dst"
-    cp -p "$start" "$jobs/.skeuse-ccstart.tmp"
+    # SpringBoard can read the linked plists but mapping __TEXT through
+    # a link to the data volume failed with EPERM on iOS 6.1.4.
+    stage=$(mktemp -d "$dst/.skeuse.XXXXXX")
+    added=
+    migrated=
     rollback() {
-        if [ -f "$saved" ] && ! exists "$lite"; then mv "$saved" "$lite"; fi
-        rm -f "$jobs/.skeuse-ccstart.tmp"
-        unlink_extensions
+        if [ "$state" = disabled ]; then
+            if [ -f "$saved" ] && ! exists "$lite"; then mv "$saved" "$lite"; fi
+            rm -f "$jobs/.skeuse-ccstart.tmp"
+        fi
+        for file in $added; do rm -f "$dst/$file"; done
+        for file in $migrated; do ln -sf "$src/$file" "$dst/$file"; done
+        rm -rf "$stage"
         rmdir "$lock"
     }
     trap rollback EXIT
     for file in $files; do
-        owned "$file" || ln -s "$src/$file" "$dst/$file"
+        installed "$file" && continue
+        case "$file" in
+            *.dylib) cp -p "$src/$file" "$stage/$file" ;;
+            *) ln -s "$src/$file" "$stage/$file" ;;
+        esac
+        if linked "$file"; then
+            migrated="$migrated $file"
+        else
+            added="$added $file"
+        fi
+        mv -f "$stage/$file" "$dst/$file"
     done
-    mv "$lite" "$saved"
-    mv "$jobs/.skeuse-ccstart.tmp" "$job"
+    rmdir "$stage"
+    if [ "$state" = disabled ]; then
+        cp -p "$start" "$jobs/.skeuse-ccstart.tmp"
+        mv "$lite" "$saved"
+        mv "$jobs/.skeuse-ccstart.tmp" "$job"
+    fi
     trap 'rmdir "$lock"' EXIT
     echo enabled
 else

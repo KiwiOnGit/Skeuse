@@ -720,9 +720,8 @@ if [ -x "$CC10/usr/libexec/skeuse_commcenter10" ]; then
     if [ "$CELLULAR" = 1 ]; then
         # Keep Lite through Setup. Only native securityd should open the iOS 6 keychain.
         park=com.skeuse.securityd10
-        radio="$ROOTFS/usr/libexec/skeuse_commcenter10"
-        python3 -I "$REPO/tools/ondevice/commcenter/prepare_radio.py" "$radio"
-        codesign -f -s - --entitlements "$CC10/commcenter10.entitlements.plist" "$radio"
+        # CommCenter10 rejects the iOS 6 clients without their required grants.
+        python3 -I "$REPO/tools/ondevice/commcenter/authorize_clients.py" "$ROOTFS"
         mv "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.commcenter10.plist" "$DPARK/"
     else
         park=com.apple.CommCenterLite
@@ -748,7 +747,7 @@ if [ "$CELLULAR" = 1 ]; then
     install -m 755 "$REPO/tools/ondevice/commcenter/skeuse-cellular" "$ROOTFS/usr/libexec/skeuse-cellular"
     extensions="$ROOTFS/usr/share/skeuse/cellular"
     install -d "$extensions"
-    for ext in SkeuseCTShared SkeuseCTSignal; do
+    for ext in SkeuseCTShared SkeuseCTSignal SkeuseCTSMS; do
         install -m 755 "$REPO/tools/ondevice/out/commcenter/$ext.dylib" "$extensions/"
         install -m 644 "$REPO/tools/ondevice/out/commcenter/$ext.plist" "$extensions/"
     done
