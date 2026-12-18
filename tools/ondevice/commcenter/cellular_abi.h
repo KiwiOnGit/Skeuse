@@ -24,7 +24,7 @@ extern const char *getprogname(void);
 extern int strcmp(const char *, const char *);
 extern int memcmp(const void *, const void *, size_t);
 
-typedef const void *CFTypeRef, *CFStringRef, *CFAllocatorRef, *CFPropertyListRef, *CFDictionaryRef;
+typedef const void *CFTypeRef, *CFStringRef, *CFAllocatorRef, *CFPropertyListRef, *CFDictionaryRef, *CFNumberRef;
 #define CFSTR(s) ((CFStringRef)__builtin___CFStringMakeConstantString(s))
 extern double kCFCoreFoundationVersionNumber;
 extern void CFRelease(CFTypeRef);
@@ -33,6 +33,9 @@ extern long CFStringGetLength(CFStringRef);
 extern CFStringRef CFStringCreateCopy(CFAllocatorRef, CFStringRef);
 extern unsigned long CFGetTypeID(CFTypeRef);
 extern unsigned long CFDictionaryGetTypeID(void);
+extern const void *CFDictionaryGetValue(CFDictionaryRef, const void *);
+extern unsigned long CFNumberGetTypeID(void);
+extern unsigned char CFNumberIsFloatType(CFNumberRef);
 extern unsigned char CFEqual(CFTypeRef, CFTypeRef);
 extern const struct CFKeyCallbacks kCFTypeDictionaryKeyCallBacks;
 extern const struct CFValueCallbacks kCFTypeDictionaryValueCallBacks;

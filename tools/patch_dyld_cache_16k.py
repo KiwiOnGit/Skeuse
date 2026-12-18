@@ -157,9 +157,21 @@ with open(p, "r+b") as f:
     # Patch Security.framework SecTaskLoadEntitlements (0x32e8fa6c) to call iOS 10.2.1's
     # SYS_csops (169) / SYS_csops_audittoken (170) with CS_OPS_ENTITLEMENTS_BLOB (7)
     # instead of iOS 6's removed AppleMobileFileIntegrityUserClient sel=1 (0xe00002c7).
+    # CommCenter's signed entitlement blob can exceed 4 KiB (5134 bytes
+    # observed). Reserve 6 KiB in the caller as well as updating the read
+    # size and terminator bound in the bridge. The epilogue restores SP
+    # from the frame pointer. Keep the original audit-token lookup.
+    sec_sizes = (
+        (0x2e8f990, "adf5815d", "adf5c15d"),  # sub.w sp, sp, #0x1820
+        (0x2e8fa10, "4ff48050", "4ff4c050"),  # mov.w r0, #0x1800
+    )
+    for off, old, new in sec_sizes:
+        f.seek(off)
+        if f.read(4) not in (bytes.fromhex(old), bytes.fromhex(new)):
+            raise RuntimeError(f"Unexpected SecTask instruction at {off:#x}")
     sec_cave = bytes.fromhex(
-        "70b5e66814f108024ff480530721a868b0f1ff3f05d1286a15f10c045ff0aa0c"
-        "01e05ff0a90c80df009c2ad2e16809bab1f5805f01d340f6fc7114f108030022"
+        "70b5e66814f108024ff4c0530721a868b0f1ff3f05d1286a15f10c045ff0aa0c"
+        "01e05ff0a90c80df009c2ad2e16809bab1f5c05f01d341f2fc7114f108030022"
         "5a5414f1100001460a78bab13c2a02d14b78642b01d00131f6e711f8012b3c2a"
         "05d10b782f2b02d14b78702b04d000f8012b002af1d101e000220270e6600020"
         "70bd0020a060e66070bd"
@@ -168,6 +180,9 @@ with open(p, "r+b") as f:
     f.seek(0x2e8fa6c)
     cur4 = f.read(4)
     if cur4 in (bytes.fromhex("28f0bcea"), sec_hook):
+        for off, _, new in sec_sizes:
+            f.seek(off)
+            f.write(bytes.fromhex(new))
         f.seek(0x2ebe090)
         f.write(sec_cave)
         f.seek(0x2e8fa6c)
@@ -531,5 +546,11 @@ with open(p, "r+b") as f:
     site(0x24d5954, "3023089100218de8030003a802910321",
          "0023089140f213118de80b0003a83023",
          "MobileCoreServices f2d_register_rpc: time out waiting for fseventsd")
+    # The current-event-ID query (MIG 0x101d3) can block the same provider
+    # before stream registration. Its caller initializes the result to zero.
+    # Keep the 0x34-byte reply size and bound both send and receive.
+    site(0x24d5bec, "3423089100218de8030003a802910321",
+         "0023089140f213118de80b0003a83423",
+         "MobileCoreServices current event ID: time out waiting for fseventsd")
 
 print(f"Patched {p} for iOS 10.2.1 ARM64 (16KB mappings + GCD, IOKit OOL, SecTask, sandbox_init, IOSurface, IOMFB VSync & CoreData trampoline patches).")
