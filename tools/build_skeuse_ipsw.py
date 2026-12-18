@@ -26,6 +26,8 @@ iBoot/LLB, baseband) stays stock:
                              private/var seeded from data.tar (the restore copies the root's /private/var onto the data slice),
                              fstab = LwVM names. UDZO + `asr imagescan`.
   KernelCache             -> kernelcache.skeuse.n69 (krnl IM4P). RestoreKernelCache stays stock.
+                             Other phones: --kernel BOARD=IM4P per board (e.g. n71ap=... n71map=... on the
+                             iPhone_4.7_10.2.1_14D27 IPSW of the iPhone 6s); the OS dmg keeps that IPSW's own name.
 BuildManifest ProductVersion/Build stay 10.2.1/14D27 (turdus_merula matches on them); Digest of the OS and KernelCache
 entries is updated in every n69ap build identity.
 
@@ -332,6 +334,9 @@ def main():
     ap.add_argument("--stock-ipsw", default=os.path.expanduser("~/Downloads/iPhoneSE_10.2.1_14D27_Restore.ipsw"))
     ap.add_argument("--kernel-im4p", default=f"{REPO}/work/ipsw_build/kernelcache.skeuse.n69")
     ap.add_argument("--kernel-n69u-im4p", help="same kernel for the other iPhone SE board (n69uap)")
+    ap.add_argument("--kernel", action="append", default=[], metavar="BOARD=IM4P",
+                    help="kernel for one DeviceClass of the stock IPSW (e.g. n71ap=kernelcache.skeuse.n71); "
+                         "when given, only these boards are patched and --kernel-im4p is ignored")
     ap.add_argument("--out", default=f"{REPO}/work/ipsw/SkeuSE_iPhoneSE_iOS6_14D27.ipsw")
     ap.add_argument("--os-dmg", help="reuse an already built OS dmg")
     ap.add_argument("--flash", default=FLASH, help="dir with root.tar/data.tar (tools/build_flash_image.py --out), e.g. work/ios7/flash")
@@ -346,11 +351,28 @@ def main():
         if os.path.exists(dmg):
             os.remove(dmg)
         build_os_dmg(wd, dmg)
-    kerns = {"n69ap": ("kernelcache.skeuse.n69", a.kernel_im4p)}
-    if a.kernel_n69u_im4p:
-        kerns["n69uap"] = ("kernelcache.skeuse.n69u", a.kernel_n69u_im4p)
+    if a.kernel:
+        kerns = {}
+        for kv in a.kernel:
+            board, _, path = kv.partition("=")
+            if not path or not os.path.exists(path):
+                raise SystemExit(f"--kernel {kv}: no such file")
+            short = board[:-2] if board.endswith("ap") else board
+            kerns[board.lower()] = ("kernelcache.skeuse." + short.lower(), path)
+    else:
+        kerns = {"n69ap": ("kernelcache.skeuse.n69", a.kernel_im4p)}
+        if a.kernel_n69u_im4p:
+            kerns["n69uap"] = ("kernelcache.skeuse.n69u", a.kernel_n69u_im4p)
     with zipfile.ZipFile(a.stock_ipsw) as z:
         man = plistlib.loads(z.read("BuildManifest.plist"))
+        classes = {bi["Info"]["DeviceClass"] for bi in man["BuildIdentities"]}
+        missing = sorted(set(kerns) - classes)
+        if missing:
+            raise SystemExit(f"{a.stock_ipsw} has no build identity for {', '.join(missing)} (it has {', '.join(sorted(classes))})")
+        os_names = {bi["Manifest"]["OS"]["Info"]["Path"] for bi in man["BuildIdentities"] if bi["Info"]["DeviceClass"] in kerns}
+        if len(os_names) != 1:
+            raise SystemExit(f"expected one OS image for {', '.join(sorted(kerns))}, found {sorted(os_names)}")
+        os_name = os_names.pop()   # 058-67114-028.dmg on the SE's IPSW
         for bi in man["BuildIdentities"]:
             if bi["Info"]["DeviceClass"] not in kerns:
                 continue
@@ -363,11 +385,11 @@ def main():
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as o:
             o.writestr("BuildManifest.plist", plistlib.dumps(man))
             for zi in z.infolist():
-                if zi.filename in ("BuildManifest.plist", OS_DMG, "._" + OS_DMG) or zi.filename.endswith("/"):
+                if zi.filename in ("BuildManifest.plist", os_name, "._" + os_name) or zi.filename.endswith("/"):
                     continue
                 with z.open(zi) as src, o.open(zi.filename, "w", force_zip64=True) as dst:
                     shutil.copyfileobj(src, dst, 1 << 22)
-            o.write(dmg, OS_DMG)
+            o.write(dmg, os_name)
             for kern_name, kern_file in kerns.values():
                 o.write(kern_file, kern_name)
     os.replace(tmp, a.out)

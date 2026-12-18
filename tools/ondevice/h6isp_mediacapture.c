@@ -1272,6 +1272,46 @@ static void convert_nv12_to_bgra(IOSurfaceRef src_nv12, IOSurfaceRef dst_bgra,
     p_IOSurfaceUnlock(src_nv12, 1, NULL);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Per-device rear-camera orientation                                         */
+/* The rear sensor's physical mounting differs by 180 deg between boards. The */
+/* convert path above rotates the rear channel 180 deg, which is correct for  */
+/* the iPhone SE (N69: IMX247 mounted 180 deg vs the N41 IMX145 this was first */
+/* ported from). On the iPhone 6s (N71/N71m) the rear module is mounted the    */
+/* other way round, so that same rotation leaves the preview upside down --    */
+/* there the rear channel must NOT be rotated. Probe the board at runtime      */
+/* (sysctl works in the unsandboxed mediaserverd) so one shared binary is      */
+/* correct on every device: default to the proven N69 behaviour and only drop  */
+/* the rotation on the known 6s boards. Used for the preview and for the      */
+/* full-resolution still, the two rear NV12->BGRA conversions.                */
+static int h6_str_has_prefix(const char *s, const char *pfx) {
+    while (*pfx) { if (*s++ != *pfx++) return 0; }
+    return 1;
+}
+
+static int h6_is_6s(void) {
+    static int cached = -1;                 /* -1 = not yet probed */
+    if (cached >= 0) return cached;
+    extern int sysctlbyname(const char *, void *, size_t *, void *, size_t);
+    char buf[64];
+    size_t len;
+    cached = 0;                             /* default: the SE (N69) */
+    len = sizeof(buf); memset(buf, 0, sizeof(buf));
+    if (sysctlbyname("hw.model", buf, &len, NULL, 0) == 0 &&
+        h6_str_has_prefix(buf, "N71"))      /* iPhone 6s: N71AP / N71mAP */
+        cached = 1;
+    len = sizeof(buf); memset(buf, 0, sizeof(buf));
+    if (sysctlbyname("hw.machine", buf, &len, NULL, 0) == 0 &&
+        h6_str_has_prefix(buf, "iPhone8,1")) /* iPhone 6s */
+        cached = 1;
+    h6log("[h6isp] iPhone 6s=%d (hw.model/hw.machine probe)\n", cached);
+    return cached;
+}
+
+static int rear_needs_rotate180(void) {
+    return !h6_is_6s();                     /* rear module mounted the other way on the 6s */
+}
+
 static int start_sweep(H6Stream *st) {
     struct { uint32_t reserved, opcode, channel; } focus = {0, 0x0407, 0};
     pthread_mutex_lock(&st->dev->isp_lock);
@@ -1388,7 +1428,7 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
         CVPixelBufferRef out_pb = preview ? slot->pb : NULL;
         if (preview && preview->bgra_pb && preview->bgra_surf) {
             convert_nv12_to_bgra(slot->surf, preview->bgra_surf, st->preview_w, st->preview_h,
-                                 st->out_w, st->out_h, st->channel == 0);
+                                 st->out_w, st->out_h, (st->channel == 0) ? rear_needs_rotate180() : 0);
             out_pb = preview->bgra_pb;
         }
         int64_t ns = p_FigHostTimeToNanoseconds(mach_absolute_time());
@@ -1434,7 +1474,7 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
                 p_CFRelease(attrs);
                 IOSurfaceRef target = photo_pb ? p_CVPixelBufferGetIOSurface(photo_pb) : NULL;
                 if (target) {
-                    convert_nv12_to_bgra(slot->surf, target, 3264, 2448, 4032, 3024, 1);
+                    convert_nv12_to_bgra(slot->surf, target, 3264, 2448, 4032, 3024, rear_needs_rotate180());
                     alloc = p_CMVideoFormatDescriptionCreateForImageBuffer(NULL, photo_pb, &photo_desc);
                 }
                 h6log("[h6isp] 3264x2448 still ready=%d err=%d\n", photo_desc != NULL, (int)alloc);

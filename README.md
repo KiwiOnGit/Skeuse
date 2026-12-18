@@ -2,7 +2,7 @@
 
 **Legacy iOS versions on A9**
 
-iOS versions running on phones that were too new for them. Skeuse is a community project designed to run legacy iOS versions on hardware that was never meant to support them — currently **iOS 6.1.4** and **iOS 7.1.2** on the **iPhone SE (1st gen)**, with **future device support coming soon** and more devices and processors coming soon.
+Skeuse runs **iOS 6.1.4** on the **iPhone SE (1st generation)** and **iPhone 6s**. The iPhone SE also runs **iOS 7.1.2**.
 
 ---
 
@@ -19,19 +19,20 @@ Use **[Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager)**: it downloa
 | Device | Chip | iOS Versions | State |
 |---|---|---|---|
 | iPhone SE (1st gen, `n69` / `iPhone8,4`) | A9 | iOS 6.1.4, iOS 7.1.2 | Supported |
+| iPhone 6s (`n71` / `iPhone8,1`) | A9 | iOS 6.1.4 | [Tested on N71AP](docs/kernel_6s.md#tested), N71mAP untested |
 | Additional devices & processors | — | — | Planned |
 
 ---
 
 ## What is this?
 
-The iPhone SE (`n69`) shipped with iOS 9 and never ran iOS 6 or iOS 7. Skeuse makes it boot and run real legacy iOS userlands on A9 hardware anyway:
+The iPhone SE and iPhone 6s shipped with iOS 9. Skeuse runs older versions of iOS on their A9 hardware.
 
-- **Kernel:** the iOS 10.2.1 `arm64` kernelcache for the SE, patched at boot (`tools/patch_kernelcache_p28.py`, `p29`, `p30`, `p31_touch`, plus `tools/make_ios7_kernel.py` for iOS 7) so it can host 32-bit legacy iOS userlands: commpage and shared region compatibility, code-signing relaxations, 4K-on-16K memory handling, sandbox/AMFI compatibility, HID/multitouch power control, `IOSurfaceAccelerator` & `IOMobileFramebuffer` swap translation, `AppleKeyStore` shims, and more.
+- **Kernel:** the iOS 10.2.1 `arm64` kernelcache for each device, patched at boot (`tools/patch_kernelcache_p28.py`, `p29`, `p30`, `p31_touch`, plus `tools/make_ios7_kernel.py` for iOS 7) so it can host 32-bit legacy iOS userlands: commpage and shared region compatibility, code-signing relaxations, 4K-on-16K memory handling, sandbox/AMFI compatibility, HID/multitouch power control, `IOSurfaceAccelerator` & `IOMobileFramebuffer` swap translation, `AppleKeyStore` shims, and more.
 - **Userland:** real iOS 6.1.4 (`tools/prepare_se_rootfs.sh`) or iOS 7.1.2 (`tools/prepare_se_rootfs_7.sh`) root filesystems with 16K-aligned dyld shared caches.
 - **Glue:** small on-device daemons and shims in `tools/ondevice/` (including `tools/ondevice/ios7/`) that bridge modern hardware and services to legacy iOS.
 
-Booting is tethered: the phone is placed in DFU and `tools/boot_skeuse_se.sh` sends the patched iBSS/iBEC, DeviceTree, and kernelcache.
+Both phones require a tethered boot. Use Skeuse Manager to start the phone after each power-off.
 
 ---
 
@@ -55,6 +56,8 @@ Verified on a real iPhone SE (1st gen) unless marked otherwise.
 | Jailbreak: Cydia, MobileSubstrate tweaks, OpenSSH, AppSync | working | working |
 | Veteris app store & sideloaded 32-bit apps | working | working |
 | Cellular, iCloud/iMessage, Siri, App Store, AirDrop | in progress | in progress |
+
+**iPhone 6s (iOS 6.1.4)** — The [N71AP test phone](docs/sep_live_boot_6s.md) reached the home screen. Touch, Wi-Fi, Bluetooth (including audio on the Murata module), both cameras and Voice Memos work. Cellular doesn't work.
 
 The full, dated lists live in [WORKING.md](WORKING.md) (what works), [TODO.md](TODO.md) (what does not), and [docs/ios7_port.md](docs/ios7_port.md) (iOS 7 bring-up notes).
 
@@ -96,6 +99,10 @@ credits.md              third-party project attributions
 ---
 
 ## Quick start
+
+For the **iPhone 6s**, use Skeuse Manager with `SKEUSE_REPO` pointing to this checkout. See the [6s kernel patch notes](docs/kernel_6s.md) for the required files.
+
+## Manual builds for iPhone SE
 
 You need an iPhone SE (`iPhone8,4`), a Mac, and your own local iOS 10.2.1 (`iPhone8,4`) IPSW plus the target legacy IPSW (iOS 6.1.4 or iOS 7.1.2 for `iPhone5,1`).
 
