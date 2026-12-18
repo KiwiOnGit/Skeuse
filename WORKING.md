@@ -3,6 +3,8 @@
 The opposite of [TODO.md](TODO.md): everything confirmed working, for documentation. The details and the "why" for each item are in [docs/].
 Last updated Dec 8 (Rounds 21 to 26 added at the end; the rest of this file is Round 10 and earlier). Active tested setup: kernel **`p29_r10_aop_aes`** (`p29_r10` + AOP + `--enable aes_0x835,aks_wrap`, `fat32`, Wi-Fi `GET 103`, `IOSurfaceSendRight`; unified next-boot kernel **`p29_r10_aop_a64_aes`** built via `tools/build_kernel_se.sh`), dyld cache and rootfs through Round 10. See [TODO.md](TODO.md).
 
+The [iPhone 6s microphone test](docs/sep_live_boot_6s.md#microphone-on-n71ap) also confirmed Voice Memos recording and playback on N71AP running iOS 6.1.4.
+
 Legend: ✅ seen on the phone · 📜 confirmed from the device log (no visible UI)
 
 ---

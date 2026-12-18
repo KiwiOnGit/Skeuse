@@ -1,6 +1,10 @@
 # Live-SEP tethered boot on iPhone 6s (N71AP) — research
 
-iOS 6.1.4 boots on the 6s and reaches userland (USB + sshd), but with no UI: every AppleKeyStore
+**iOS 6.1.4 boots to the home screen on N71AP** with a live SEP and working touch. See the [hardware test summary](kernel_6s.md#tested). The early results below document the issues encountered before the first successful boot.
+
+## Initial boot tests
+
+The first attempts reached userland (USB + sshd) without a UI. Every AppleKeyStore
 call hangs until the live 10.2.1 SEP is loaded (same stall the SE had). `skeuse_seploader` sends the
 10.2.1 sepOS, and the SEP ROM only accepts it after turdus's **SEPROM exploit**. So a full boot needs
 the SEPROM exploit, which runs inside PongoOS. The question is how to get PongoOS up and drive it.
@@ -315,10 +319,10 @@ and from DeviceTree.n71ap) with `cf6ae0d725548493801a64450abffb4626a6dc34.*` (N7
 linking to them. Like the SE's, the script always loads the Murata build: the module vendor is only known to
 the running Wi-Fi driver.
 
-Tested on the N71AP phone (Murata module), files copied over SSH and BlueTool + BTServer restarted: no more
-BTServer crashes, and Settings switches Bluetooth on and works. Not tested: N71mAP, a USI module, AirPods audio
-(libSkeuSEBTFix is loaded but untested on this chip), or the step in a full SkeuseManager build (run on a test
-tree, its files are byte-identical to the ones on the phone).
+On N71AP with the Murata module, Bluetooth worked in Settings and BTServer stopped crashing
+after the files were copied over SSH and BlueTool and BTServer restarted. The device owner also
+confirmed Bluetooth audio playback. The build step produced byte-identical files on a test tree.
+N71mAP, the USI module and a full SkeuseManager build remain untested.
 
 ## RESOLVED: no linen in the app switcher, folders and Notification Center (2026-12-18)
 
@@ -339,3 +343,20 @@ Tested on the N71AP phone with the links made over SSH and SpringBoard restarted
 and Notification Center show their linen, and Compass its wood background. The step was run on a tree with
 the stock 6.1.4 SpringBoard.app and Compass.app file names and makes the same 80 links. Not checked on screen:
 Setup (`BuddyLinen`), the lock-screen camera grabber (`DefaultCameraUI`) and the logo flare animation.
+
+## Microphone on N71AP
+
+**Voice Memos recording and playback work on the iPhone 6s running iOS 6.1.4.** This was
+verified on 18 December 2026. Rebuild the IPSW with the updated 6s tools on macOS to include
+the fix. SkeuseManager can reuse an older cached image after a tools-only change.
+
+The SE overlay's VirtualAudio.r10 uses the N42 slot in its product table to match the N69 prefix
+and select the iPhone 5 audio routes. With no N71 match, the kernel exposed the CS42L71 input
+stream but recording sessions failed to activate with `nohw`. Step 5 of `port_rootfs_6s.py` changes
+the prefix at 0x20d3d9 to N71 and re-signs the plugin. It skips this change with a warning if
+`codesign` is unavailable. The fourth microphone and the SE gain settings are unchanged.
+
+The live test used the patched plugin after restarting mediaserverd.
+A 44.1 kHz mono AudioQueue received varying samples with PlayAndRecord. A separate RecordAudio
+probe activated but AudioQueueStart returned -50. The staged plugin matched the one tested on
+the phone byte for byte. A fresh install and N71mAP remain untested.

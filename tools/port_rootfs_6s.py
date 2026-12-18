@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""iPhone 6s (N71AP / N71mAP, iPhone8,1) hardware step for a staged Skeuse rootfs. Experimental, not yet booted.
+"""iPhone 6s (N71AP / N71mAP, iPhone8,1) hardware step for a staged Skeuse rootfs. iOS 6.1.4 boots on N71AP. N71mAP is untested.
 
   tools/port_rootfs_6s.py --stage DIR --ios10 DIR [--owners owners.json] [--dry-run]
 
@@ -29,7 +29,7 @@ this adds what differs on the 6s:
   2. MediaToolbox.framework and Library/Audio/Tunings: N71, N71m -> N69 (like N69u).
   3. Multitouch: N71.mtprops from the 6s's 10.2.1, with DisablePowerForUILock=true (the SE's p31_touch sleep/wake fix).
   4. Wi-Fi: the 6s's BCM4350 firmware (usr/share/firmware/wifi/C-4350__s-*) next to the SE's C-43452.
-  5. CoreLocation / CoreMotion / locationd: the board name the SE patch put in ("N69") becomes "N71" (both 6s boards).
+  5. CoreLocation / CoreMotion / locationd / VirtualAudio: change the SE's "N69" prefix to "N71" (both 6s boards).
      Not needed to boot: skipped with a warning when the bytes are not the expected ones (or codesign is missing).
 
   6. Full screen: the SkeuseFullScreen Substrate tweak, so apps use the whole 6s panel.
@@ -65,6 +65,7 @@ FS_DYLIB = "SkeuseFullScreen.dylib"
 FS_PLIST = "SkeuseFullScreen.plist"
 MT = "System/Library/Frameworks/MediaToolbox.framework"
 TUN = "Library/Audio/Tunings"
+VIRTUAL_AUDIO = "Library/Audio/Plug-Ins/HAL/VirtualAudio.plugin/VirtualAudio"
 MTPROPS_SRC = "usr/share/firmware/multitouch/N71.mtprops"
 WIFI = "usr/share/firmware/wifi"
 DSC = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7s"
@@ -73,9 +74,12 @@ CAMERA = "System/Library/MediaCapture/H6ISP.mediacapture"
 COMPASS = "Applications/Compass.app"
 TALL, SIXS = "-568h@2x", "-667h-375w@2x"   # SpringBoard's image name suffix on the SE / on the 6s (375x667pt)
 CAPS = ("N71AP.plist", "N71mAP.plist", "N71DEV.plist", "N71mDEV.plist", "iPhone8,1.plist")
-# The sites patch_dyld_cache_16k.py / patch_locationd_n69.py set to "N69\0" (were the unused "N43\0").
+# Board prefixes in the SE overlay. CoreLocation, CoreMotion and locationd use the old N43 slots.
 BOARD_SITES = [(DSC, 0x165CC5E, "CoreLocation CLPlatformInfo"), (DSC, 0x17770E1, "CoreMotion CLPlatformInfo"),
-               (LOCATIOND, 0x0038A07D, "locationd CLPlatformInfo")]
+               (LOCATIOND, 0x0038A07D, "locationd CLPlatformInfo"),
+               # VirtualAudio.r10 maps N69 to the iPhone 5 routing database via GetProductID's
+               # former N42 slot. Without this match, recording sessions fail with 'nohw'.
+               (VIRTUAL_AUDIO, 0x20D3D9, "VirtualAudio GetProductID")]
 N69, N71 = b"N69\0", b"N71\0"
 BT_DIR = "private/etc/bluetool"   # /etc is a link to private/etc; owners.json uses the real path
 BLUETOOL = "usr/sbin/BlueTool"
@@ -220,13 +224,25 @@ class Port:
             if cur != N69:
                 self.warn(f"{desc}: unexpected bytes {cur.hex()} at 0x{off:x} in {rel} (want {N69.hex()}), skipped")
                 continue
-            if rel == LOCATIOND and not shutil.which("codesign"):
-                self.warn(f"{desc}: no codesign here to re-sign locationd, skipped (location stays unknown hardware)")
+            if rel in (LOCATIOND, VIRTUAL_AUDIO) and not shutil.which("codesign"):
+                self.warn(f"{desc}: no codesign here to re-sign {rel}, skipped")
                 continue
             if not self.dry:
-                with open(p, "r+b") as f:
-                    f.seek(off)
-                    f.write(N71)
+                if rel == VIRTUAL_AUDIO:
+                    # Sign a copy first so a failed signing attempt leaves the original intact.
+                    with tempfile.TemporaryDirectory() as td:
+                        tmp = os.path.join(td, "VirtualAudio")
+                        shutil.copyfile(p, tmp)
+                        with open(tmp, "r+b") as f:
+                            f.seek(off)
+                            f.write(N71)
+                        subprocess.run(["codesign", "-f", "-s", "-", "--digest-algorithm=sha1,sha256",
+                                        "--preserve-metadata=identifier", tmp], check=True)
+                        shutil.copyfile(tmp, p)
+                else:
+                    with open(p, "r+b") as f:
+                        f.seek(off)
+                        f.write(N71)
             changed.add(rel)
             self.say(f"board name: {desc} N69 -> N71 at 0x{off:x}")
         if LOCATIOND in changed and not self.dry:
