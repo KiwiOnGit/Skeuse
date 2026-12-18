@@ -3,9 +3,12 @@ work/
 ipsw/
 emu/
 tools/venv/
+tools/avwriterfix/.theos/
 tools/ondevice/out/
 tools/ondevice/ios7/out/
 tools/ondevice/bearssl/build/
+tools/touchid/out/
+tools/touchid/ios6/.theos/
 
 # Extracted Apple binaries, firmware, kernelcaches, DeviceTrees, user payloads
 deploy/se_hardware/

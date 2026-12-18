@@ -466,6 +466,45 @@ if [ -f "$REPO/work/se_staging_rootfs/System/Library/LaunchDaemons/com.skeuse.ao
     chmod 0644 "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.aoploader.plist"
 fi
 
+# 3j1. Touch after a backboardd restart: the multitouch controller is already powered when the new backboardd
+#      starts, so MultitouchHID never sees "device bootloaded" and touch can stay half-initialised until the next
+#      lock (same after a SpringBoard-only restart). skeuse_mtwatch power-cycles the controller once, ~3 s after
+#      backboardd's or SpringBoard's pid changes.
+MTW="$REPO/tools/ondevice/out/skeuse_mtwatch"
+if [ -f "$MTW" ]; then
+    install -m 0755 "$MTW" "$ROOTFS/usr/libexec/skeuse_mtwatch"
+    cat << 'PLIST' > "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.mtwatch.plist"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.skeuse.mtwatch</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/skeuse_mtwatch</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>DYLD_INSERT_LIBRARIES</key>
+		<string></string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardOutPath</key>
+	<string>/var/log/skeuse_mtwatch.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/skeuse_mtwatch.log</string>
+</dict>
+</plist>
+PLIST
+    chmod 0644 "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.mtwatch.plist"
+fi
+
 # 3j2. Live 10.2.1 SEP loader (loads /usr/standalone/firmware/sep-firmware.img4 into AppleSEPManager
 #      and initializes /private/var/keybags/systembag.kb in AppleKeyStore). Without it every AppleKeyStore
 #      call (securityd, keybagd) blocks, lockdownd waits on securityd, backboardd on lockdownd: no UI.
@@ -732,6 +771,16 @@ if [ -x "$CC10/usr/libexec/skeuse_commcenter10" ]; then
     done
 fi
 
+# 5b9. SkeuseAVWriterFix (tools/avwriterfix, build with `make -C tools/avwriterfix THEOS=...`): retries
+#      AVAssetWriterInput setup without the compression properties our H.264 encoder rejects. Skipped if not built.
+AVW="$REPO/tools/avwriterfix/.theos/obj/debug/SkeuseAVWriterFix.dylib"
+if [ -f "$AVW" ]; then
+    echo "[5b9] SkeuseAVWriterFix..."
+    install -d "$ROOTFS/Library/MobileSubstrate/DynamicLibraries"
+    install -m 755 "$AVW" "$ROOTFS/Library/MobileSubstrate/DynamicLibraries/SkeuseAVWriterFix.dylib"
+    install -m 644 "$REPO/tools/avwriterfix/SkeuseAVWriterFix.plist" "$ROOTFS/Library/MobileSubstrate/DynamicLibraries/SkeuseAVWriterFix.plist"
+fi
+
 # 5c. Round 6 (Dec 6 overnight): standalone binary patches + on-device USB fixer.
 # - VirtualAudio patch: DISABLED (made mediaserverd hang -> SpringBoard respring loop on the phone;
 echo "[5c] Round 6: skeuse_usbprobe + skeuse_wifiloader..."
@@ -754,6 +803,29 @@ if [ "$CELLULAR" = 1 ]; then
     done
     install -m 755 "$REPO/tools/ondevice/skeuse_ccstart.sh" "$ROOTFS/usr/libexec/skeuse_ccstart.sh"
     install -m 644 "$REPO/tools/ondevice/skeuse_ccstart.plist" "$ROOTFS/usr/libexec/skeuse_ccstart.plist"
+fi
+# 5c2. Touch ID (iOS 10.2.1 biometrickitd on the live SEP + iOS 6 Lock screen / Settings integration and the
+#      Skeuse software passcode). Built by tools/touchid/build_touchid.sh; skipped when it hasn't been run.
+TID="$REPO/tools/touchid/out"
+if [ -f "$TID/skeuse_biometrickitd10" ] && [ -f "$TID/skeuse_touchidd" ]; then
+    echo "[5c2] Touch ID: biometrickitd10 + skeuse_touchidd + iOS 6 tweaks..."
+    install -m 755 "$REPO/tools/ondevice/out/skeuse_xpc6launch" "$ROOTFS/usr/libexec/skeuse_xpc6launch"
+    install -m 755 "$TID/skeuse_biometrickitd10" "$ROOTFS/usr/libexec/skeuse_biometrickitd10"
+    install -m 755 "$TID/skeuse_touchidd" "$ROOTFS/usr/libexec/skeuse_touchidd"
+    install -m 755 "$TID/tidctl" "$ROOTFS/usr/bin/tidctl"
+    K="$ROOTFS/System/Library/Extensions/AppleBiometricSensor.kext/PlugIns"
+    install -d "$K" "$ROOTFS/private/var/skeuse/biometrickitd10"
+    rm -rf "$K/AppleMesaLib.plugin"; cp -R "$TID/AppleMesaLib.plugin" "$K/"
+    install -m 644 "$REPO/tools/touchid/daemon/com.skeuse.biometrickitd10.plist" "$ROOTFS/System/Library/LaunchDaemons/"
+    install -m 644 "$REPO/tools/touchid/daemon/com.skeuse.touchidd.plist" "$ROOTFS/System/Library/LaunchDaemons/"
+    install -d "$ROOTFS/usr/share/skeuse"
+    [ -f "$TID/touchid_ridges.txt" ] && install -m 644 "$TID/touchid_ridges.txt" "$ROOTFS/usr/share/skeuse/touchid_ridges.txt"
+    if [ -f "$TID/SkeuseTouchIDSB.dylib" ]; then
+        SUB="$ROOTFS/Library/MobileSubstrate/DynamicLibraries"; install -d "$SUB"
+        for t in SkeuseTouchIDSB SkeuseTouchIDPasscode; do
+            install -m 755 "$TID/$t.dylib" "$SUB/$t.dylib"; install -m 644 "$TID/$t.plist" "$SUB/$t.plist"
+        done
+    fi
 fi
 install -m 755 "$REPO/tools/ondevice/out/skeuse_usbprobe" "$ROOTFS/usr/libexec/skeuse_usbprobe"
 install -m 644 "$REPO/tools/ondevice/com.skeuse.usbprobe.plist" "$ROOTFS/System/Library/LaunchDaemons/com.skeuse.usbprobe.plist"
