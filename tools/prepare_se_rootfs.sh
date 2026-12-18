@@ -744,6 +744,8 @@ if [ "$CELLULAR" = 1 ]; then
     install -m 644 "$REPO/tools/ondevice/commcenter/service.plist" "$ROOTFS/usr/libexec/skeuse_cc_service.plist"
     install -m 755 "$REPO/tools/ondevice/out/skeuse_xpc6launch" "$ROOTFS/usr/libexec/skeuse_cc_launch"
     install -m 755 "$REPO/tools/ondevice/out/skeuse_ccwait" "$ROOTFS/usr/libexec/skeuse_ccwait"
+    install -m 755 "$REPO/tools/ondevice/out/commcenter/skeuse_data" "$ROOTFS/usr/libexec/skeuse_data"
+    install -m 644 "$REPO/tools/ondevice/commcenter/com.skeuse.data.plist" "$ROOTFS/usr/libexec/com.skeuse.data.plist"
     install -m 755 "$REPO/tools/ondevice/commcenter/skeuse-cellular" "$ROOTFS/usr/libexec/skeuse-cellular"
     extensions="$ROOTFS/usr/share/skeuse/cellular"
     install -d "$extensions"

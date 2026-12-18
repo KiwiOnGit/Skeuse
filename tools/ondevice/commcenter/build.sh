@@ -34,3 +34,10 @@ for src in SkeuseCTShared.m SkeuseCTSignal.c SkeuseCTSMS.c; do
     sign_ios "$out/$name.dylib"
     cp "$name.plist" "$out/"
 done
+
+compile -target armv7s-apple-ios6.0 -marm -O2 -ffreestanding -fblocks \
+    -Wall -Wextra -Werror -Wno-incompatible-sysroot -c skeuse_data.c -o "$out/skeuse_data.o"
+link_ios -arch armv7s -platform_version ios 6.0 6.0 -bind_at_load -e _main \
+    -o "$out/skeuse_data" "$out/skeuse_data.o" SystemConfiguration.tbd \
+    "$stubs/CoreFoundation.tbd" "$stubs/libSystem.tbd"
+sign_ios "$out/skeuse_data"
