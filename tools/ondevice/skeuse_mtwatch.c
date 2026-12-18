@@ -22,8 +22,8 @@
  * (what a lock/unlock does), which makes MultitouchHID apply its detection mode.
  * Runs without libSkeuSECompat (its plist clears DYLD_INSERT_LIBRARIES): with it injected,
  * IOServiceGetMatchingServices fails with 0xE00002C7 in this job and no device is found.
- * Also: after the screen has been off for a while the controller sometimes doesn't come back (touch dead,
- * nothing restarted). On a wake after >= LONG_SLEEP s of screen-off, power-cycle it the same way.
+ * Also: after the screen has been off (seen after only 49 s) the controller sometimes doesn't come back (touch dead,
+ * nothing restarted, health flags all still report OK). So power-cycle it on every wake.
  * Off switch: /private/var/tmp/skeuse_mtwatch_off */
 #include <dlfcn.h>
 #include <stdio.h>
@@ -33,7 +33,7 @@
 #include <sys/sysctl.h>
 #include <notify.h>
 #include <time.h>
-#define LONG_SLEEP 180
+#define LONG_SLEEP 2   /* any real screen-off: touch has died after only 49 s off */
 typedef void *MTDeviceRef;
 typedef const void *CFArrayRef;
 static MTDeviceRef (*create)(void);
