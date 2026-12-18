@@ -32,7 +32,7 @@ this adds what differs on the 6s:
   5. CoreLocation / CoreMotion / locationd / VirtualAudio: change the SE's "N69" prefix to "N71" (both 6s boards).
      Not needed to boot: skipped with a warning when the bytes are not the expected ones (or codesign is missing).
 
-  6. Full screen: the SkeuseFullScreen Substrate tweak, so apps use the whole 6s panel.
+  6. SkeuseFullScreen and Settings controls for full-screen or native iOS 6 app layouts.
   7. Camera: H6ISP.mediacapture built from tools/ondevice/h6isp_mediacapture.c (6s rear orientation + autofocus).
      Needs a Mac with Xcode tools; skipped with a warning otherwise.
   8. Bluetooth: the 6s's BCM4350C5 (Albarossa) HCD firmware, taken out of the 6s's iOS 10.2.1 BlueTool, and
@@ -63,6 +63,7 @@ SB = "System/Library/CoreServices/SpringBoard.app"
 DL = "Library/MobileSubstrate/DynamicLibraries"   # 6s full-screen Substrate tweak lives here
 FS_DYLIB = "SkeuseFullScreen.dylib"
 FS_PLIST = "SkeuseFullScreen.plist"
+SKEUSE_PANE = "Applications/Preferences.app/Skeuse.plist"
 MT = "System/Library/Frameworks/MediaToolbox.framework"
 TUN = "Library/Audio/Tunings"
 VIRTUAL_AUDIO = "Library/Audio/Plug-Ins/HAL/VirtualAudio.plugin/VirtualAudio"
@@ -259,8 +260,10 @@ class Port:
         tools = os.path.dirname(os.path.abspath(__file__))
         src_dir = os.path.join(os.path.dirname(tools), "deploy", "fullscreen")
         dylib, plist = os.path.join(src_dir, FS_DYLIB), os.path.join(src_dir, FS_PLIST)
-        if not (os.path.isfile(dylib) and os.path.isfile(plist)):
-            builder = os.path.join(tools, "build_fullscreen.sh")
+        builder = os.path.join(tools, "build_fullscreen.sh")
+        sources = [builder, os.path.join(tools, "skeuse_fullscreen.c"), os.path.join(tools, "skeuse_respring.m")]
+        if (not os.path.isfile(dylib) or not os.path.isfile(plist) or
+                any(os.path.isfile(p) and os.path.getmtime(p) > os.path.getmtime(dylib) for p in sources)):
             if self.dry or not shutil.which("xcrun") or not os.path.isfile(builder):
                 self.warn(f"full-screen tweak not built (run tools/build_fullscreen.sh on a Mac); skipped")
                 return
@@ -275,7 +278,31 @@ class Port:
         self.mkdirs(DL)
         self.copy(dylib, f"{DL}/{FS_DYLIB}", 0o755)
         self.copy(plist, f"{DL}/{FS_PLIST}", 0o644)
+        self.display_settings()
         self.say(f"full-screen: {FS_DYLIB} + {FS_PLIST} -> {DL} (iPhone 6s only)")
+
+    def display_settings(self):
+        path = self.s(SKEUSE_PANE)
+        if not os.path.isfile(path):
+            self.warn("Settings: Skeuse.plist missing, skipped display controls")
+            return
+        with open(path, "rb") as f:
+            pane = plistlib.load(f)
+        items = pane["items"]
+        if any(item.get("key") == "fullscreen" for item in items):
+            return
+        items[:0] = [
+            {"cell": "PSGroupCell", "label": "Display",
+             "footerText": "Turn off for the original iOS 6 layout with black borders. "
+                           "Quit and reopen apps to apply. Calculator and Notes keep their own layouts."},
+            {"cell": "PSSwitchCell", "label": "Full-Screen Apps", "default": True,
+             "defaults": "com.skeuse.enhancements", "key": "fullscreen"},
+            {"cell": "PSButtonCell", "label": "Respring", "action": "skeuseConfirmRespring:"},
+        ]
+        if not self.dry:
+            with open(path, "wb") as f:
+                plistlib.dump(pane, f, fmt=plistlib.FMT_BINARY)
+        self.say("Settings: added Full-Screen Apps and Respring to Skeuse")
 
     # 7
     def camera(self):

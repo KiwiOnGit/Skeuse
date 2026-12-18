@@ -28,17 +28,19 @@ mkdir -p "$OUT"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 # -fno-builtin + -D_FORTIFY_SOURCE=0: no printf->puts / __snprintf_chk rewrites (compat_tbd has neither).
-xcrun clang -target armv7s-apple-ios6.0 -O1 -marm -fno-stack-protector -fno-builtin -D_FORTIFY_SOURCE=0 \
-    -Wall -c skeuse_fullscreen.c -o "$T/skeuse_fullscreen.o" 2>&1 | grep -v "incompatible-sysroot\|using sysroot" || true
+for src in skeuse_fullscreen.c skeuse_respring.m; do
+    xcrun clang -target armv7s-apple-ios6.0 -O1 -marm -fno-stack-protector -fno-builtin -D_FORTIFY_SOURCE=0 \
+        -Wall -Wno-incompatible-sysroot -c "$src" -o "$T/${src%.*}.o"
+done
 
 xcrun ld -arch armv7s -dylib -platform_version ios 6.0 6.0 \
     -install_name /Library/MobileSubstrate/DynamicLibraries/SkeuseFullScreen.dylib \
     -compatibility_version 1.0 -current_version 1.0 \
-    -o "$OUT/SkeuseFullScreen.dylib" "$T/skeuse_fullscreen.o" compat_tbd/*.tbd
+    -o "$OUT/SkeuseFullScreen.dylib" "$T/skeuse_fullscreen.o" "$T/skeuse_respring.o" -undefined dynamic_lookup compat_tbd/*.tbd
 codesign -f -s - "$OUT/SkeuseFullScreen.dylib"
 
 # Substrate filter: inject into every UIKit process (the swizzle is a no-op where UIScreen is already full,
-# e.g. SpringBoard; Calculator/MobileNotes are blacklisted inside the dylib).
+# e.g. SpringBoard; Calculator and Notes keep their 568pt layouts).
 printf '{ Filter = { Bundles = ( "com.apple.UIKit" ); }; }\n' > "$OUT/SkeuseFullScreen.plist"
 
 echo "built $OUT/SkeuseFullScreen.dylib + SkeuseFullScreen.plist"

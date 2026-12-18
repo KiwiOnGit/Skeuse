@@ -51,7 +51,9 @@
  * returns no ProductType inside sandboxed apps (Settings, etc.), so the gate silently
  * skipped full-screen for exactly the apps that need it while passing in unsandboxed CLI
  * tools -- the 6s-only install is the correct guard instead.
- * Off switch: /private/var/tmp/skeuse_no_fullscreen.
+ * Settings > Skeuse > Full-Screen Apps controls normal apps on launch. Calculator
+ * and Notes always keep their 568pt layouts. The emergency off switch disables
+ * all hooks: /private/var/tmp/skeuse_no_fullscreen.
  * Log: /private/var/tmp/skeuse_fullscreen.log.
  */
 #include <dlfcn.h>
@@ -77,6 +79,45 @@ typedef void *id; typedef void *SEL; typedef void *Class; typedef void *Method; 
 
 #define OFF_PATH "/private/var/tmp/skeuse_no_fullscreen"
 #define LOG_PATH "/private/var/tmp/skeuse_fullscreen.log"
+#define PREFS_PATH "/var/mobile/Library/Preferences/com.skeuse.enhancements.plist"
+
+extern void *CFDataCreate(void *, const unsigned char *, long);
+extern void *CFPropertyListCreateWithData(void *, void *, unsigned long, void *, void *);
+extern void *CFStringCreateWithCString(void *, const char *, uint32_t);
+extern const void *CFDictionaryGetValue(const void *, const void *);
+extern unsigned long CFGetTypeID(const void *), CFDictionaryGetTypeID(void), CFBooleanGetTypeID(void);
+extern unsigned char CFBooleanGetValue(const void *);
+extern void CFRelease(const void *);
+
+/* CFPreferences looks in the app container. Read the shared file directly, accepting
+ * binary and XML plists. Only an explicit false opts out of the existing default. */
+static int native_mode(void) {
+    int fd = open(PREFS_PATH, O_RDONLY);
+    if (fd < 0) return 0;
+    unsigned char bytes[8192];
+    size_t used = 0;
+    ssize_t n;
+    while (used < sizeof bytes && (n = read(fd, bytes + used, sizeof bytes - used)) > 0)
+        used += n;
+    close(fd);
+    if (!used || used == sizeof bytes || n < 0) return 0;
+    void *data = CFDataCreate(NULL, bytes, used);
+    if (!data) return 0;
+    void *prefs = CFPropertyListCreateWithData(NULL, data, 0, NULL, NULL);
+    CFRelease(data);
+    if (!prefs) return 0;
+    int native = 0;
+    if (CFGetTypeID(prefs) == CFDictionaryGetTypeID()) {
+        void *key = CFStringCreateWithCString(NULL, "fullscreen", 0x08000100);
+        if (key) {
+            const void *value = CFDictionaryGetValue(prefs, key);
+            native = value && CFGetTypeID(value) == CFBooleanGetTypeID() && !CFBooleanGetValue(value);
+            CFRelease(key);
+        }
+    }
+    CFRelease(prefs);
+    return native;
+}
 
 /* Apps whose fixed layout breaks when forced full-screen: keep them letterboxed.
  * (Currently empty -- the former entries, Calculator and MobileNotes, are handled by the
@@ -151,6 +192,10 @@ static void skeuse_fullscreen_init(void) {
     IMP    (*methodSetImp)(Method, IMP) = (IMP (*)(Method, IMP))dlsym(objc, "method_setImplementation");
     if (!getClass || !selReg || !classGetInst || !methodSetImp) return;
 
+    if (!fourinch && exe && strstr(exe, ".app/") && !strstr(exe, "/SpringBoard.app/") && native_mode()) {
+        logln("native iOS 6", exe);
+        return;
+    }
     Class UIScreen = getClass("UIScreen");
     if (!UIScreen) return;   /* not a UIKit process: silent no-op */
 

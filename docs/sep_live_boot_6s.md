@@ -187,7 +187,20 @@ First proven on-device as a stand-alone CydiaSubstrate tweak
 full-screen apps, native home preserved, correct touch, across a cold tethered boot (auto-loaded into
 ~12 apps).
 
-Baked into the build as a stand-alone Substrate tweak: source `tools/skeuse_fullscreen.c` -> built by
+**Settings → Skeuse → Full-Screen Apps** defaults to on. Turning it off restores the 320×480 pt
+iOS 6 app layout with black borders. SpringBoard stays at 375×667 pt. Calculator and Notes keep
+their 568 pt layouts in both modes so their artwork loads. Quit and reopen an app to apply the
+change, or choose Respring and confirm. No reboot is needed.
+
+The tweak reads the `fullscreen` boolean directly from
+`/var/mobile/Library/Preferences/com.skeuse.enhancements.plist` at launch because sandboxed
+apps look in their own container with CFPreferences. The Respring button restarts SpringBoard
+from Settings after synchronizing preferences. On N71AP, turning the switch off and respringing
+brought Settings back with black borders. Calculator and Notes worked in that mode. Switching
+back on and respringing restored full-screen Settings. Neither change required a reboot.
+
+Baked into the build as a stand-alone Substrate tweak: sources `tools/skeuse_fullscreen.c` and
+`tools/skeuse_respring.m` -> built by
 `tools/build_fullscreen.sh` into `deploy/fullscreen/SkeuseFullScreen.{dylib,plist}` -> installed into the
 rootfs by `tools/port_rootfs_6s.py` (new `fullscreen()` step) at `/Library/MobileSubstrate/DynamicLibraries/`.
 6s-only: the dylib hard-codes 375x667pt, so `port_rootfs_6s.py` (the 6s hardware step) is the only installer
