@@ -237,6 +237,36 @@ static int poke(uint8_t *f, const void *bytes, size_t n) {
     return 0;
 }
 
+#ifndef LOG_ONLY
+extern const void *_dyld_get_image_header(uint32_t image_index);
+
+static void patch_main(uint64_t offset, const char *name,
+                       const uint8_t *old, const uint8_t *new_, size_t n) {
+    uint8_t *f = (uint8_t *)(uintptr_t)_dyld_get_image_header(0) + offset;
+    if (memcmp(f, old, n)) {
+        outf("GATE %s: original bytes mismatch\n", name);
+        return;
+    }
+    outf("GATE %s: poke -> %d\n", name, poke(f, new_, n));
+}
+
+static void radio_stability(void) {
+    static const uint8_t bt1_old[] = { 0x00, 0xf1, 0x44, 0xf9 };
+    static const uint8_t bt2_old[] = { 0x20, 0xf3, 0x44, 0xf9 };
+    static const uint8_t bt_new[] = { 0xe0, 0x03, 0x1f, 0xaa };
+    static const uint8_t rat_old[] = { 0x42, 0x40, 0x36, 0x91 };
+    static const uint8_t rat_new[] = { 0x42, 0x40, 0x34, 0x91 };
+    static const uint8_t wd_old[] = { 0xfd, 0x7b, 0xbf, 0xa9 };
+    static const uint8_t wd_new[] = { 0xc0, 0x03, 0x5f, 0xd6 };
+    patch_main(0x5c1ebc, "bluetooth-1", bt1_old, bt_new, 4);
+    patch_main(0x5c3c60, "bluetooth-2", bt2_old, bt_new, 4);
+    patch_main(0x5c3c88, "bluetooth-3", bt2_old, bt_new, 4);
+    patch_main(0x7de478, "rat-1", rat_old, rat_new, 4);
+    patch_main(0x7e261c, "rat-2", rat_old, rat_new, 4);
+    patch_main(0x26750c, "watchdog", wd_old, wd_new, 4);
+}
+#endif
+
 /* Interposing misses calls made inside the shared cache (ABM, ctu loggers). Redirect _os_log_impl itself:
  * "ldr x16, #8; br x16; .quad my_os_log_impl" over its entry. */
 static void hook_os_log_impl(void) {
@@ -271,4 +301,7 @@ __attribute__((constructor)) static void cc10_init(void) {
     for (unsigned i = 0; i < sizeof sigs / sizeof sigs[0]; i++) sigaction(sigs[i], &sa, 0);
     hook_os_log_impl();
     xpc_accept_v3();
+#ifndef LOG_ONLY
+    radio_stability();
+#endif
 }
