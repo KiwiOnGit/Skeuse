@@ -25,7 +25,7 @@ void *dlopen(const char*, int); size_t strlen(const char*); int strncmp(const ch
 void *memcpy(void*, const void*, size_t); void *memset(void*, int, size_t); char *strchr(const char*, int);
 int socket(int, int, int); int bind(int, const void*, socklen_t); int listen(int, int); int accept(int, void*, socklen_t*);
 ssize_t read(int, void*, size_t); ssize_t write(int, const void*, size_t); int close(int); int unlink(const char*); int chmod(const char*, unsigned short);
-int getsockopt(int, int, int, void*, socklen_t*); int proc_pidpath(int, void*, unsigned int); int fcntl(int, int, ...);
+int getsockopt(int, int, int, void*, socklen_t*); int proc_pidpath(int, void*, unsigned int); int fcntl(int, int, ...); char *realpath(const char *, char *);
 Class objc_getClass(const char*); SEL sel_registerName(const char*); void objc_msgSend(void);
 Class objc_allocateClassPair(Class, const char*, size_t); void objc_registerClassPair(Class); char class_addMethod(Class, SEL, IMP, const char*);
 typedef const void *CFTypeRef; typedef const void *CFStringRef; typedef void *CFRunLoopRef; typedef void *CFSocketRef; typedef void *CFRunLoopSourceRef; typedef double CFTimeInterval;
@@ -106,7 +106,9 @@ static int allowed(int fd){ int pid=0; socklen_t l=sizeof pid; char path[1024];
   unsigned cred[32]; socklen_t cl2=sizeof cred;
   if(getsockopt(fd, 0, 1 /*LOCAL_PEERCRED*/, cred, &cl2)==0 && cred[1]==0) return 1; /* xucred.cr_uid == root */
   memset(path,0,sizeof path); if(proc_pidpath(pid,path,sizeof path)<=0) return 0;
-  return !strcmp(path,"/Applications/Preferences.app/Preferences") || !strcmp(path,"/System/Library/CoreServices/SpringBoard.app/SpringBoard"); }
+  if(!strcmp(path,"/System/Library/CoreServices/SpringBoard.app/SpringBoard") || !strcmp(path,"/Applications/Preferences.app/Preferences")) return 1;
+  /* Cydia can stash /Applications (symlink to /var/stash/...): proc_pidpath gives the resolved path then */
+  char expected[1024]; return realpath("/Applications/Preferences.app/Preferences", expected) && !strcmp(path, expected); }
 static void on_accept(CFSocketRef s, unsigned long t, CFTypeRef a, const void *d, void *info){
   int fd=accept(*(int*)info,0,0); if(fd<0) return;
   if(!allowed(fd)){ reply(fd,"ERR denied"); close(fd); return; }
