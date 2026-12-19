@@ -31,6 +31,7 @@
 static SKTouchIDClient *client;
 static BOOL matching, enabled = YES;
 static int ticksSinceConnectTry = 3;   // first tick after start connects immediately
+static int armRetryWait;               // ticks to wait before re-sending MATCH_START after a failed arm
 
 static void readPrefs(void) {
     CFPreferencesAppSynchronize(CFSTR("com.skeuse.touchid"));
@@ -132,9 +133,14 @@ static void touchUnlock(id ac) {
 static void handleLine(NSString *line) {
     if ([line hasPrefix:@"MATCH_OK"]) {
         id ac = awayController();
-        if (enabled && flag(ac, @selector(isLocked))) {
-            matching = NO;
-            touchUnlock(ac);
+        if (enabled && flag(ac, @selector(isLocked)))
+            touchUnlock(ac);   // matching stays YES: the next tick sees want == NO and sends MATCH_STOP (the daemon
+                               // would otherwise keep re-arming the sensor in the background while unlocked)
+    } else if ([line hasPrefix:@"MATCH_ARMED"]) {
+        int r = atoi([line UTF8String] + 11);
+        if (r != 0) {   // BiometricKit refused the match: retry from the tick instead of waiting forever
+            syslog(LOG_NOTICE, "SkeuseTouchIDSB: match arm failed (%d), retrying", r);
+            if (matching) { matching = NO; armRetryWait = 3; }
         }
     } else if ([line hasPrefix:@"MATCH_FAIL"]) {
         if (flag(awayController(), @selector(isLocked))) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
@@ -165,7 +171,11 @@ static void tick(CFRunLoopTimerRef t, void *info) {
         if (![client connect]) return;
     }
     if (want != matching) {
-        [client send:want ? @"MATCH_START" : @"MATCH_STOP"];
+        if (want && armRetryWait > 0) { armRetryWait--; return; }   // after a failed arm: retry in ~1.2 s
+        // START is always preceded by STOP: the daemon ignores MATCH_START while it believes a match is running,
+        // and that match can have ended silently (seen after re-enabling iPhone Unlock: sensor never answered)
+        [client send:@"MATCH_STOP"];
+        if (want) [client send:@"MATCH_START"];
         matching = want;
     }
 }
