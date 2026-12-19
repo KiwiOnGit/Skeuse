@@ -150,6 +150,7 @@ Booting is tethered: a hard reset returns to the normal OS, and a DFU boot is ne
 
 - **[KiwiOnGit](https://github.com/KiwiOnGit)** — Maintainer
 - **[erhoof](https://github.com/erhoof)** — Contributor
+- **[nickshanks347](https://github.com/nickshanks347)** — Contributor
 - **[TJDownchurch](https://github.com/TJDownchurch)** — Contributor
 
 See [credits.md](credits.md) for full contributor and third-party attributions, including:
@@ -157,7 +158,8 @@ See [credits.md](credits.md) for full contributor and third-party attributions, 
 - **CyberKit** (Matthew Benedict / `UInt2048` & `CyberKitGroup`) and upstream **WebKit**.
 - **[BearSSL](https://bearssl.org)** (Thomas Pornin), used in `skeuse_tlsd`.
 - **AppSync Unified** (Karen/akemi) and **Cydia Substrate** (Jay Freeman).
-- **Veteris** (Victor Lobe).
+- **Veteris** (Victor Lobe), **Inferno** (ChefKiss), **Capstone**, and the AirPods fixes by Dane Bentley.
+- Everyone who reported bugs and sent logs.
 - The legacy iOS / jailbreak research community.
 
 ---
