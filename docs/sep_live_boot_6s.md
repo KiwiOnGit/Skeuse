@@ -371,6 +371,17 @@ Verified on N71AP in portrait on 18 December 2026. After the cache refresh, scre
 edge-to-edge switcher linen and uninterrupted texture down to the Notification Center grabber.
 Folder views, landscape and a fresh install were not retested with these textures.
 
+## Lock-screen camera grabber on the 6s
+
+On the 375 pt lock bar, the unlock track spanned x=47–279 pt and the camera grabber
+started at x=271 pt. The layout hook moves the existing grabber to x=298 pt, leaving
+a 19 pt gap and matching the track's left margin. It runs after SpringBoard's layout
+and applies to the observed 6s lock bar geometry. The Full-Screen Apps setting
+applies to apps and has no effect on the lock bar.
+
+Before and after measurements on N71AP confirmed the overlap and the corrected frame. Swiping up
+from the new position opened Camera on the test phone.
+
 ## Weather layouts on the 6s
 
 Weather uses fixed offsets for its text, forecast rows and buttons. In full-screen mode

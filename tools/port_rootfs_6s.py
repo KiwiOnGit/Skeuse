@@ -321,7 +321,7 @@ class Port:
         dylib, plist = os.path.join(src_dir, FS_DYLIB), os.path.join(src_dir, FS_PLIST)
         builder = os.path.join(tools, "build_fullscreen.sh")
         sources = [builder, os.path.join(tools, "skeuse_fullscreen.c"), os.path.join(tools, "skeuse_respring.m"),
-                   os.path.join(tools, "skeuse_weather_layout.m")]
+                   os.path.join(tools, "skeuse_weather_layout.m"), os.path.join(tools, "skeuse_lockbar_layout.m")]
         if (not os.path.isfile(dylib) or not os.path.isfile(plist) or
                 any(os.path.isfile(p) and os.path.getmtime(p) > os.path.getmtime(dylib) for p in sources)):
             if self.dry or not shutil.which("xcrun") or not os.path.isfile(builder):
