@@ -193,8 +193,16 @@ static void skeuse_fullscreen_init(void) {
     if (!getClass || !selReg || !classGetInst || !methodSetImp) return;
 
     if (!fourinch && exe && strstr(exe, ".app/") && !strstr(exe, "/SpringBoard.app/") && native_mode()) {
-        logln("native iOS 6", exe);
-        return;
+        /* Weather's day/night glass and hourly belt only ship as -568h art.
+         * In full-screen mode the tweak fits the same card to the 6s instead. */
+        if (strstr(exe, "/Weather.app/")) {
+            g_w = 320.0f;
+            g_h = 568.0f;
+            fourinch = 1;
+        } else {
+            logln("native iOS 6", exe);
+            return;
+        }
     }
     Class UIScreen = getClass("UIScreen");
     if (!UIScreen) return;   /* not a UIKit process: silent no-op */

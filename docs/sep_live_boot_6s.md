@@ -199,8 +199,8 @@ from Settings after synchronizing preferences. On N71AP, turning the switch off 
 brought Settings back with black borders. Calculator and Notes worked in that mode. Switching
 back on and respringing restored full-screen Settings. Neither change required a reboot.
 
-Baked into the build as a stand-alone Substrate tweak: sources `tools/skeuse_fullscreen.c` and
-`tools/skeuse_respring.m` -> built by
+Baked into the build as a stand-alone Substrate tweak: sources `tools/skeuse_fullscreen.c`,
+`tools/skeuse_respring.m` and `tools/skeuse_weather_layout.m` -> built by
 `tools/build_fullscreen.sh` into `deploy/fullscreen/SkeuseFullScreen.{dylib,plist}` -> installed into the
 rootfs by `tools/port_rootfs_6s.py` (new `fullscreen()` step) at `/Library/MobileSubstrate/DynamicLibraries/`.
 6s-only: the dylib hard-codes 375x667pt, so `port_rootfs_6s.py` (the 6s hardware step) is the only installer
@@ -348,14 +348,47 @@ The cause was found with a throwaway ASL reader (asl_search for Sender=SpringBoa
 file), which showed `SBCreateResourceImageWithoutCaching ... Could not open image
 "FolderSwitcherBG-667h-375w@2x" in the SpringBoard bundle`, then `Unable to create linen strip index`.
 
-Fix, `port_rootfs_6s.py` step 9: every `-568h@2x` png in SpringBoard.app gets `-667h-375w@2x` links (with and
-without `~iphone`), 79 in all. The same step links Compass's plain `Background@2x.png` (the 5b1 fix in
-prepare_se_rootfs.sh, which only reaches installs once a release's overlay is built with it).
+Step 9 of `port_rootfs_6s.py` links the 6s names to the stock artwork, with two exceptions.
+The original links restored the linen, but the 640 px switcher left black bars on both sides
+and Notification Center stretched its last row below 1136 px.
 
-Tested on the N71AP phone with the links made over SSH and SpringBoard restarted: the app switcher, folders
-and Notification Center show their linen, and Compass its wood background. The step was run on a tree with
-the stock 6.1.4 SpringBoard.app and Compass.app file names and makes the same 80 links. Not checked on screen:
-Setup (`BuddyLinen`), the lock-screen camera grabber (`DefaultCameraUI`) and the logo flare animation.
+- `FolderSwitcherBG` grows from 640×834 to 750×834 px. Mirroring 55 px at each edge keeps the
+  centre intact. Both 6s filenames use the same expanded resource.
+- `BulletinListLinen` grows from 1136×1136 to 1334×1334 px. The extra 198 rows reuse the bottom
+  weave with a brightness adjustment to continue the gradient.
+
+The build generates these from the iOS 6.1.4 files in the staged rootfs. It checks the original
+hashes before decoding the two CgBI resources. Unknown versions keep the original links.
+The same step still adds the plain `Background@2x.png` alias for Compass.
+
+On an existing installation, replacing the links and respringing alone left the old bitmaps
+on screen. Move only `FolderSwitcherLinen.0.cpbitmap` through `FolderSwitcherLinen.4.cpbitmap`
+and `BulletinListLinen-667h-375w.cpbitmap` out of
+`/var/mobile/Library/Caches/com.apple.springboard.sharedimagecache/Persistent/` before
+respringing. SpringBoard regenerates them on startup.
+
+Verified on N71AP in portrait on 18 December 2026. After the cache refresh, screenshots showed
+edge-to-edge switcher linen and uninterrupted texture down to the Notification Center grabber.
+Folder views, landscape and a fresh install were not retested with these textures.
+
+## Weather layouts on the 6s
+
+Weather uses fixed offsets for its text, forecast rows and buttons. In full-screen mode
+`skeuse_weather_layout.m` lays out each `BeltCityView` at 320×512 pt and scales that card
+uniformly to 375×600 pt inside the 375×611 pt page. The city pager and page indicators
+keep their original 6s geometry. With Full-Screen Apps off, Weather uses the iPhone 5
+layout at 320×568 pt because the 320×480 pt layout lacks the day and night glass artwork.
+This is taller than the 320×480 pt layout used by most apps with Full-Screen Apps off.
+The full-screen card transform only runs on the 375 pt page.
+
+In Notification Center the host was already 375 pt wide, but the forecast and its background
+remained 316 pt wide. When SpringBoard loads the Weather widget, the tweak lets both views
+use 371 pt with the same 2 pt inset as Stocks. The widget lays out its own day and week views.
+The change is independent of the app display setting. The weather data provider is unchanged.
+
+On N71AP, screenshots confirmed the full-width weekly widget and the aligned full-screen
+forecast. City swipes and the hourly forecast control worked. View measurements confirmed
+the 320×568 pt Weather window and the unscaled 320×512 pt card in native mode.
 
 ## Microphone on N71AP
 

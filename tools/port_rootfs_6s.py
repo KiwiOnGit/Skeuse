@@ -42,7 +42,7 @@ this adds what differs on the 6s:
      is not the expected one.
   9. 4" artwork: the iOS 6 base (the iPhone 5's) ships some full-screen images only as -568h@2x. SpringBoard asks
      the 6s for <name>-667h-375w@2x (SBModifiedFullscreenImageNameForName), so the app switcher, folders and
-     Notification Center got no linen: each -568h image in SpringBoard.app gets -667h-375w links. Apps look up
+     Notification Center got no linen. Extend the two linen textures and link other -568h images. Apps look up
      the plain name instead: Compass gets Background@2x.png (as prepare_se_rootfs.sh step 5b1 does for new
      releases). The SE asks for neither name.
 
@@ -55,9 +55,11 @@ import os
 import plistlib
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 SB = "System/Library/CoreServices/SpringBoard.app"
 DL = "Library/MobileSubstrate/DynamicLibraries"   # 6s full-screen Substrate tweak lives here
@@ -100,6 +102,63 @@ BT_SCRIPTS = {
     "init": "quit\n",
     "deepsleep": f"device -D -S\nwake on\nhci reset\n{BT_SLEEP}\nwake off\nquit\n",
 }
+
+
+# The 6.1.4 SpringBoard resources are opaque, unfiltered BGRA CgBI PNGs. Only
+# expand these two known inputs. Other builds keep the original artwork links.
+LINEN = {
+    "FolderSwitcherBG-568h@2x~iphone.png": (750, 834, "327f2c5837fe1aee7e13ba2f4a13d1dc6650b58390e305df755cd41f3e0ef399"),
+    "BulletinListLinen-568h@2x.png": (1334, 1334, "1f03fc44f0aae174e302f13ba1f77593b6780c626c2ac5ce096ed8b139d2d047"),
+}
+
+
+def expand_linen(png, width, height):
+    """Extend the weave without scaling it. Caller verifies the stock resource hash."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    out = bytearray(png[:8])
+    pos = 8
+    compressed = bytearray()
+    while pos < len(png):
+        size, kind = struct.unpack_from(">I4s", png, pos)
+        data = png[pos + 8:pos + 8 + size]
+        pos += size + 12
+        if kind == b"IHDR":
+            w, h = struct.unpack_from(">II", data)
+            out += chunk(kind, struct.pack(">II", width, height) + data[8:])
+        elif kind == b"IDAT":
+            compressed += data
+        elif kind not in (b"iDOT", b"IEND"):  # iDOT indexes the old compressed stream
+            out += chunk(kind, data)
+
+    raw = zlib.decompress(compressed, -15)
+    stride = 1 + 4 * w
+    pad = (width - w) // 2
+    rows = []
+    for i in range(0, len(raw), stride):
+        pixels = memoryview(raw)[i + 1:i + stride].cast("I")
+        rows.append(bytes(pixels[:pad][::-1]) + bytes(pixels) + bytes(pixels[-pad:][::-1]))
+
+    # Notification Center uses a square in both orientations. Continue the
+    # bottom gradient with a second strip, matching its mean colour at the join.
+    if height > h:
+        strip = rows[-(height - h):]
+        def mean(lines, channel):
+            return sum(sum(row[channel::4]) for row in lines) / (len(lines) * width)
+        offsets = [round(mean(rows[-16:], c) - mean(strip[:16], c)) for c in range(3)]
+        tables = [bytes(max(0, min(255, v + delta)) for v in range(256)) for delta in offsets]
+        for row in strip:
+            extended = bytearray(row)
+            for c, table in enumerate(tables):
+                extended[c::4] = row[c::4].translate(table)
+            rows.append(extended)
+
+    encoder = zlib.compressobj(wbits=-15)
+    stream = encoder.compress(b"".join(b"\0" + row for row in rows)) + encoder.flush()
+    for i in range(0, len(stream), 32768):
+        out += chunk(b"IDAT", stream[i:i + 32768])
+    return out + chunk(b"IEND", b"")
 
 
 class Port:
@@ -261,7 +320,8 @@ class Port:
         src_dir = os.path.join(os.path.dirname(tools), "deploy", "fullscreen")
         dylib, plist = os.path.join(src_dir, FS_DYLIB), os.path.join(src_dir, FS_PLIST)
         builder = os.path.join(tools, "build_fullscreen.sh")
-        sources = [builder, os.path.join(tools, "skeuse_fullscreen.c"), os.path.join(tools, "skeuse_respring.m")]
+        sources = [builder, os.path.join(tools, "skeuse_fullscreen.c"), os.path.join(tools, "skeuse_respring.m"),
+                   os.path.join(tools, "skeuse_weather_layout.m")]
         if (not os.path.isfile(dylib) or not os.path.isfile(plist) or
                 any(os.path.isfile(p) and os.path.getmtime(p) > os.path.getmtime(dylib) for p in sources)):
             if self.dry or not shutil.which("xcrun") or not os.path.isfile(builder):
@@ -366,12 +426,45 @@ class Port:
         self.say(f"bluetooth: {', '.join(n for n, _ in blobs)}; scripts for N71AP ({first[:8]}) and N71mAP ({other[:8]})")
 
     # 9
+    def linen(self, name, tall):
+        width, height, expected = LINEN[name]
+        with open(self.s(f"{SB}/{name}"), "rb") as f:
+            png = f.read()
+        if hashlib.sha256(png).hexdigest() != expected:
+            self.warn(f"unrecognised {name}, keeping stock dimensions")
+            return False
+
+        self.say(f"linen: {tall} {width}x{height}")
+        if self.dry:
+            return True
+        # Replace the old alias atomically. Opening it for writing would overwrite
+        # the iPhone 5 resource it points to.
+        rel = f"{SB}/{tall}"
+        with tempfile.TemporaryDirectory(dir=self.s(SB)) as td:
+            tmp = os.path.join(td, tall)
+            with open(tmp, "wb") as f:
+                f.write(expand_linen(png, width, height))
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, self.s(rel))
+        self.own(rel, 0o644, stat.S_IFREG)
+
+        plain = tall.replace("~iphone", "")
+        if plain != tall:
+            alias = f"{SB}/{plain}"
+            if os.path.islink(self.s(alias)) and os.readlink(self.s(alias)) == name:
+                os.unlink(self.s(alias))
+            self.link(alias, tall)
+        return True
+
     def tall_artwork(self):
         links = 0
         for name in sorted(os.listdir(self.s(SB))):
             if TALL not in name or not name.endswith(".png"):
                 continue
-            for alias in dict.fromkeys((name.replace(TALL, SIXS), name.replace(TALL, SIXS).replace("~iphone", ""))):
+            tall = name.replace(TALL, SIXS)
+            if name in LINEN and self.linen(name, tall):
+                continue
+            for alias in dict.fromkeys((tall, tall.replace("~iphone", ""))):
                 if not os.path.lexists(self.s(f"{SB}/{alias}")):
                     self.link(f"{SB}/{alias}", name)
                     links += 1
