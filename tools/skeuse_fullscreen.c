@@ -170,6 +170,35 @@ static Rect sw_appframe(id self, SEL _cmd) {
     (void)self; (void)_cmd; Rect r = { 0, FS_STATUSBAR, g_w, g_h - FS_STATUSBAR }; return r;
 }
 
+/* Some iOS 6 apps (e.g. Settings around DevicePINController) set the root
+ * UILayoutContainerView to 320x460/480 while superview is nil or UIWindow even
+ * though UIScreen.bounds and UIWindow remain 375x667. Expand that portrait
+ * fallback back to the full panel size without touching subviews or landscape. */
+static IMP g_orig_setFrame;
+static Class g_cls_UIWindow, g_cls_UILayoutContainerView;
+static id (*g_msg_id)(id, SEL);
+static unsigned char (*g_msg_isKind)(id, SEL, Class);
+static void (*g_setNeedsLayout)(id, SEL);
+static SEL g_sel_superview, g_sel_isKind, g_sel_setNeedsLayout;
+
+static void sw_view_setFrame(id self, SEL _cmd, Rect r) {
+    if (g_cls_UILayoutContainerView && g_msg_id && g_msg_isKind &&
+        r.w == 320.0f && (r.h == 460.0f || r.h == 480.0f) && r.x == 0.0f &&
+        (r.y == 0.0f || r.y == FS_STATUSBAR) &&
+        g_msg_isKind(self, g_sel_isKind, g_cls_UILayoutContainerView)) {
+        id sv = g_msg_id(self, g_sel_superview);
+        if (!sv || (g_cls_UIWindow && g_msg_isKind(sv, g_sel_isKind, g_cls_UIWindow))) {
+            r.w = g_w;
+            r.h = g_h - r.y;
+            ((void (*)(id, SEL, Rect))g_orig_setFrame)(self, _cmd, r);
+            if (g_setNeedsLayout && g_sel_setNeedsLayout)
+                g_setNeedsLayout(self, g_sel_setNeedsLayout);
+            return;
+        }
+    }
+    ((void (*)(id, SEL, Rect))g_orig_setFrame)(self, _cmd, r);
+}
+
 __attribute__((constructor))
 static void skeuse_fullscreen_init(void) {
     const char *exe = _dyld_image_count() ? _dyld_get_image_name(0) : 0;
@@ -203,5 +232,20 @@ static void skeuse_fullscreen_init(void) {
     if (mB) methodSetImp(mB, (IMP)sw_bounds);
     Method mA = classGetInst(UIScreen, selReg("applicationFrame"));
     if (mA) methodSetImp(mA, (IMP)sw_appframe);
+    if (!fourinch && exe && strstr(exe, ".app/") && !strstr(exe, "/SpringBoard.app/")) {
+        Class UIView = getClass("UIView");
+        g_cls_UIWindow = getClass("UIWindow");
+        g_cls_UILayoutContainerView = getClass("UILayoutContainerView");
+        void *msg = dlsym(objc, "objc_msgSend");
+        g_msg_id = (id (*)(id, SEL))msg;
+        g_msg_isKind = (unsigned char (*)(id, SEL, Class))msg;
+        g_setNeedsLayout = (void (*)(id, SEL))msg;
+        g_sel_superview = selReg("superview");
+        g_sel_isKind = selReg("isKindOfClass:");
+        g_sel_setNeedsLayout = selReg("setNeedsLayout");
+        Method mF = UIView ? classGetInst(UIView, selReg("setFrame:")) : 0;
+        if (mF && g_cls_UIWindow && g_cls_UILayoutContainerView && msg)
+            g_orig_setFrame = methodSetImp(mF, (IMP)sw_view_setFrame);
+    }
     logln(fourinch ? "installed 4\" (568pt)" : "installed full-screen", exe);
 }
