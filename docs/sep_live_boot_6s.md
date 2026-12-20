@@ -244,6 +244,8 @@ everywhere else (so it is no-regression on the SE and self-correcting from one s
 inherits the SE rootfs, so no `port_rootfs_6s.py` change is needed). Required adding `_sysctlbyname` to the
 `tools/ondevice/tbd/libSystem.tbd` link stub. Front camera path is unchanged (`rotate180=0` already).
 Verified live: device reported `N71AP` / `iPhone8,1`, user confirmed the back camera is right-way-up.
+Also confirmed right-way-up on an `N71mAP` (TSMC) unit, so the per-device gate reads both 6s boards
+correctly.
 
 ## RESOLVED: Compass white background via plain Background@2x.png (2026-12-17)
 
