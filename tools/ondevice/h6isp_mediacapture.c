@@ -53,6 +53,7 @@ extern int pthread_mutex_lock(pthread_mutex_t *m);
 extern int pthread_mutex_unlock(pthread_mutex_t *m);
 extern int pthread_mutex_destroy(pthread_mutex_t *m);
 extern int pthread_create(pthread_t *t, const void *attr, void *(*fn)(void *), void *arg);
+extern int pthread_detach(pthread_t t);
 extern int pthread_join(pthread_t t, void **ret);
 
 #define O_RDONLY     0x0000
@@ -323,6 +324,13 @@ static CFStringRef *p_kFigCaptureStreamProperty_LockAENow;
 static CFStringRef *p_kFigCaptureStreamProperty_UnlockAENow;
 static CFStringRef *p_kFigCaptureStreamProperty_LockAWBNow;
 static CFStringRef *p_kFigCaptureStreamProperty_UnlockAWBNow;
+static CFStringRef *p_kFigCaptureStreamProperty_TorchLevel;
+static CFStringRef *p_kFigCaptureStreamProperty_FlashMode;
+static CFStringRef *p_kFigCaptureFlashMode_ForceFlashOn;
+static CFStringRef *p_kFigCaptureFlashMode_Auto;
+static CFStringRef *p_kFigCaptureStreamNotification_FlashFired;
+static CFStringRef *p_kFigCaptureStreamNotification_PreFlashComplete;
+static CFStringRef *p_kFigCapturePropertyType_Enumeration;
 
 static CFStringRef *p_kFigCapturePortType_Camera;
 static CFStringRef *p_kFigCapturePortType_FrontFacingCamera;
@@ -531,6 +539,13 @@ static int resolve_all_symbols(void) {
     OPT_SYM(hMT, kFigCaptureStreamProperty_UnlockAENow);
     OPT_SYM(hMT, kFigCaptureStreamProperty_LockAWBNow);
     OPT_SYM(hMT, kFigCaptureStreamProperty_UnlockAWBNow);
+    OPT_SYM(hMT, kFigCaptureStreamProperty_TorchLevel);
+    OPT_SYM(hMT, kFigCaptureStreamProperty_FlashMode);
+    OPT_SYM(hMT, kFigCaptureFlashMode_ForceFlashOn);
+    OPT_SYM(hMT, kFigCaptureFlashMode_Auto);
+    OPT_SYM(hMT, kFigCaptureStreamNotification_FlashFired);
+    OPT_SYM(hMT, kFigCaptureStreamNotification_PreFlashComplete);
+    OPT_SYM(hMT, kFigCapturePropertyType_Enumeration);
 
     REQ_SYM(hMT, kFigCapturePortType_Camera);
     REQ_SYM(hMT, kFigCapturePortType_FrontFacingCamera);
@@ -732,6 +747,12 @@ typedef struct H6Stream {
     int                  ae_locked;
     unsigned             rear_target;
     int                  awb_enabled;
+    int                  flash_mode;    /* 0 = off, 1 = on, 2 = auto */
+    int                  flash_dark;    /* last published frame was dark (for auto) */
+    int                  flash_pending; /* 1 = preflash lit, 2 = still requested, turn off after capture */
+    int64_t              flash_t0_ns;   /* timestamp when torch was turned on for flash */
+    float                torch_saved;
+    float                torch_level;   /* 0 = off, else 0..1 */
 
     CMBufferQueueRef     preview_queue;
     CMBufferQueueRef     still_queue;
@@ -827,6 +848,20 @@ static kern_return_t isp_send_cmd_ex(io_connect_t conn, const void *cmd, size_t 
 
 static kern_return_t isp_send_cmd(io_connect_t conn, const void *cmd, size_t len, const char *name) {
     return isp_send_cmd_ex(conn, cmd, len, 0xffffffffULL, name);
+}
+
+static pthread_mutex_t g_isp_global_lock;
+static int             g_isp_global_lock_init = 0;
+static io_connect_t    g_isp_active_conn = 0;
+
+static void torch_apply_locked(H6Stream *st);
+static void *preflash_post(void *a) {
+    H6Stream *st = (H6Stream *)a;
+    if (p_kFigCaptureStreamNotification_PreFlashComplete) {
+        p_CMNotificationCenterPostNotification(p_FigCaptureDeviceGetNotificationCenter(),
+            *p_kFigCaptureStreamNotification_PreFlashComplete, st->self_ref, NULL);
+    }
+    return NULL;
 }
 
 static void on_frame_done(void *refcon, kern_return_t result, void **args, uint32_t numArgs);
@@ -947,6 +982,7 @@ static int isp_ensure_powered_locked(H6Device *dev) {
             return -1;
         }
         dev->isp_opened = 1;
+        g_isp_active_conn = dev->conn;
     }
 
     if (dev->isp_powered) {
@@ -1462,6 +1498,17 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
         if (st->still_pending && out_pb) {
             st->still_pending = 0;
             st->still_count++;
+            /* Turn LED off as soon as ISP delivered the frame — do not keep it lit during slow 3264x2448 CPU convert. */
+            if (st->flash_pending == 2) {
+                st->flash_pending = 3;
+                int64_t now_ns = p_FigHostTimeToNanoseconds(mach_absolute_time());
+                pthread_mutex_lock(&dev->isp_lock);
+                st->torch_level = st->torch_saved;
+                torch_apply_locked(st);
+                pthread_mutex_unlock(&dev->isp_lock);
+                h6log("[h6isp] flash TorchOff before convert dt=%u ms (frame=%u)\n",
+                      (unsigned)((now_ns - st->flash_t0_ns) >> 20), st->frame_count);
+            }
             CMSampleBufferRef still_sbuf = NULL;
             CVPixelBufferRef photo_pb = NULL;
             CMVideoFormatDescriptionRef photo_desc = NULL;
@@ -1501,10 +1548,36 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
         if (meta) p_CFRelease(meta);
     }
 
+    int fire_flash_done = 0;
+    if ((st->flash_pending == 2 || st->flash_pending == 3) && !st->still_pending) {
+        if (st->flash_pending == 2) {
+            pthread_mutex_lock(&dev->isp_lock);
+            st->torch_level = st->torch_saved;
+            torch_apply_locked(st);
+            pthread_mutex_unlock(&dev->isp_lock);
+        }
+        st->flash_pending = 0;
+        fire_flash_done = 1;
+    }
+    if (result == 0 && slot->surf && st->channel == 0 && st->frame_count % 5 == 0 &&
+        !p_IOSurfaceLock(slot->surf, 1, NULL)) {
+        const uint8_t *y = (const uint8_t *)p_IOSurfaceGetBaseAddressOfPlane(slot->surf, 0);
+        size_t yb = p_IOSurfaceGetBytesPerRowOfPlane(slot->surf, 0);
+        uint32_t sm = 0, cn = 0;
+        for (size_t r = 0; y && yb && r < st->out_h; r += 16)
+            for (size_t c = 0; c < st->out_w; c += 16) { sm += y[r * yb + c]; cn++; }
+        p_IOSurfaceUnlock(slot->surf, 1, NULL);
+        st->flash_dark = cn && (sm / cn < 40);
+    }
+
     /* Recycle any free slots back to the ISP */
     recycle_free_slots_locked(st);
     CFMutableDictionaryRef info = completed ? build_frame_metadata(st) : NULL;
     pthread_mutex_unlock(&st->lock);
+    if (fire_flash_done && p_kFigCaptureStreamNotification_FlashFired) {
+        p_CMNotificationCenterPostNotification(p_FigCaptureDeviceGetNotificationCenter(),
+            *p_kFigCaptureStreamNotification_FlashFired, st->self_ref, NULL);
+    }
     if (completed && p_kFigCaptureStreamNotification_AFOperationCompleted)
         p_CMNotificationCenterPostNotification(p_FigCaptureDeviceGetNotificationCenter(),
             *p_kFigCaptureStreamNotification_AFOperationCompleted, st->self_ref, info);
@@ -1859,6 +1932,11 @@ static OSStatus h6_stream_stop(FigCaptureStreamRef streamRef) {
     /* StopCamera + SensorPower off outside st->lock to avoid callback deadlock */
     pthread_mutex_lock(&dev->isp_lock);
     if (dev->isp_opened && dev->conn) {
+        if (st->torch_level > 0.0f) {
+            struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; } c602 = {0, 0x0602, 0, st->channel};
+            isp_send_cmd(dev->conn, &c602, sizeof(c602), "TorchOff");
+            st->torch_level = 0.0f;
+        }
         struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
             c101 = {0, 0x0101, 0, st->channel};
         isp_send_cmd_ex(dev->conn, &c101, sizeof(c101), 3, "StopCamera");
@@ -2003,6 +2081,11 @@ static OSStatus h6_stream_copy_property(CMBaseObjectRef obj, CFStringRef key,
         h6log("[h6isp] Stream[%u] CopyProperty(%s) -> %d\n", st->channel, kname, st->max_fps);
         return 0;
     }
+    if (key_eq(key, p_kFigCaptureStreamProperty_TorchLevel)) {
+        float f = st->torch_level;
+        *(CFTypeRef *)valueOut = p_CFNumberCreate(NULL, kCFNumberFloat32Type, &f);
+        return 0;
+    }
     if (key_eq(key, p_kFigCaptureStreamProperty_AEEnabled)) {
         *(CFTypeRef *)valueOut = p_CFRetain(st->ae_enabled ? *p_kCFBooleanTrue : *p_kCFBooleanFalse);
         h6log("[h6isp] Stream[%u] CopyProperty(%s) -> %d\n", st->channel, kname, st->ae_enabled);
@@ -2049,6 +2132,12 @@ static OSStatus h6_stream_copy_property(CMBaseObjectRef obj, CFStringRef key,
         add_supported_prop(d, p_kFigCaptureStreamProperty_MinimumFrameRate, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Number);
         add_supported_prop(d, p_kFigCaptureStreamProperty_MaximumFrameRate, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Number);
         add_supported_prop(d, p_kFigCaptureStreamProperty_AEEnabled, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Boolean);
+        if (st->channel == 0) {
+            if (p_kFigCaptureStreamProperty_FlashMode && p_kFigCapturePropertyType_Enumeration)
+                add_supported_prop(d, p_kFigCaptureStreamProperty_FlashMode, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Enumeration);
+            if (p_kFigCaptureStreamProperty_TorchLevel)
+                add_supported_prop(d, p_kFigCaptureStreamProperty_TorchLevel, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Number);
+        }
         add_supported_prop(d, p_kFigCaptureStreamProperty_AWBEnabled, p_kFigCapturePropertyReadWriteStatus_ReadWrite, p_kFigCapturePropertyType_Boolean);
         add_supported_prop(d, p_kFigCaptureStreamProperty_AutoFocusNow, p_kFigCapturePropertyReadWriteStatus_WriteOnly, p_kFigCapturePropertyType_Boolean);
         *(CFTypeRef *)valueOut = d;
@@ -2070,6 +2159,44 @@ static void stream_send_3a_cmd(H6Stream *st, uint16_t opcode, const char *name) 
         isp_send_cmd(dev->conn, &cmd, sizeof(cmd), name);
     }
     pthread_mutex_unlock(&dev->isp_lock);
+}
+
+/* Torch (rear LED): ISP command 0x0603 {ch, level 1..6} on, 0x0602 {ch} off. Caller holds dev->isp_lock. */
+static void torch_apply_locked(H6Stream *st) {
+    H6Device *dev = st->dev;
+    if (!dev || st->channel != 0) return;
+    uint32_t lv = st->torch_level >= 1.0f ? 6 : st->torch_level > 0.0f ? (uint32_t)(st->torch_level * 6.0f) : 0;
+    if (st->torch_level > 0.0f && lv == 0) lv = 1;
+    if (!g_isp_global_lock_init) { pthread_mutex_init(&g_isp_global_lock, NULL); g_isp_global_lock_init = 1; }
+    pthread_mutex_lock(&g_isp_global_lock);
+    io_connect_t conn = (dev->isp_opened && dev->conn) ? dev->conn : g_isp_active_conn;
+    int own_open = 0;
+    if (lv) {
+        if (!conn || (conn == dev->conn && !dev->isp_powered)) {
+            if (isp_ensure_powered_locked(dev) != 0) { pthread_mutex_unlock(&g_isp_global_lock); return; }
+            if (!st->setfile_loaded) isp_ensure_setfile_locked(st);
+            conn = dev->conn;
+            own_open = 1;
+        }
+        if (own_open && !st->running) {
+            uint64_t on_in[3] = { st->channel, 1, 0 };
+            p_IOConnectCallScalarMethod(conn, 21, on_in, 3, NULL, NULL);
+        }
+        struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch, level; } c = {0, 0x0603, 0, st->channel, lv};
+        isp_send_cmd(conn, &c, sizeof(c), "TorchOn");
+    } else if (conn) {
+        struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; } c = {0, 0x0602, 0, st->channel};
+        isp_send_cmd(conn, &c, sizeof(c), "TorchOff");
+        if (conn == dev->conn && !st->running && dev->active_stream_count == 0) {
+            uint64_t off_in[3] = { st->channel, 0, 0 };
+            p_IOConnectCallScalarMethod(conn, 21, off_in, 3, NULL, NULL);
+            if (dev->isp_powered) {
+                p_IOConnectCallScalarMethod(conn, 11, NULL, 0, NULL, NULL);
+                dev->isp_powered = 0;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_isp_global_lock);
 }
 
 static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFTypeRef value) {
@@ -2120,11 +2247,58 @@ static OSStatus h6_stream_set_property(CMBaseObjectRef obj, CFStringRef key, CFT
         return 0;
     }
 
+    if (key_eq(key, p_kFigCaptureStreamProperty_FlashMode)) {
+        int mode = 0;
+        if (value) {
+            if (p_kFigCaptureFlashMode_ForceFlashOn && p_CFEqual(value, *p_kFigCaptureFlashMode_ForceFlashOn))
+                mode = 1;
+            else if (p_kFigCaptureFlashMode_Auto && p_CFEqual(value, *p_kFigCaptureFlashMode_Auto))
+                mode = 2;
+            else {
+                int32_t v = 0;
+                if (cf_to_i32(value, &v) && (v == 1 || v == 2)) mode = v;
+            }
+        }
+        st->flash_mode = mode;
+        h6log("[h6isp] Stream[%u] SetProperty(%s) = %d\n", st->channel, kname, st->flash_mode);
+        return 0;
+    }
+
+    if (key_eq(key, p_kFigCaptureStreamProperty_TorchLevel)) {
+        float f = 0.0f;
+        if (value && p_CFGetTypeID(value) == p_CFNumberGetTypeID())
+            p_CFNumberGetValue((CFNumberRef)value, kCFNumberFloat32Type, &f);
+        pthread_mutex_lock(&st->dev->isp_lock);
+        st->torch_level = f;
+        torch_apply_locked(st);
+        pthread_mutex_unlock(&st->dev->isp_lock);
+        h6log("[h6isp] Stream[%u] SetProperty(%s) = %f\n", st->channel, kname, (double)f);
+        return 0;
+    }
+
     if (key_eq(key, p_kFigCaptureStreamProperty_StillImageCaptureNow)) {
+        /* Rear LED flash via torch ISP command (0x0603), lit briefly before capture and turned off right after ISP frame arrives. */
+        if (st->channel == 0 && st->running && (st->flash_mode == 1 || (st->flash_mode == 2 && st->flash_dark))) {
+            pthread_mutex_lock(&st->dev->isp_lock);
+            st->torch_saved = st->torch_level;
+            st->torch_level = 1.0f;
+            st->flash_pending = 1;
+            st->flash_t0_ns = p_FigHostTimeToNanoseconds(mach_absolute_time());
+            torch_apply_locked(st);
+            pthread_mutex_unlock(&st->dev->isp_lock);
+            usleep(120000);
+            if (p_kFigCaptureStreamNotification_PreFlashComplete) {
+                pthread_t pt;
+                if (!pthread_create(&pt, NULL, preflash_post, st)) pthread_detach(pt);
+            }
+        }
         pthread_mutex_lock(&st->lock);
+        if (st->flash_pending) st->flash_pending = 2;
         st->still_pending = 1;
         pthread_mutex_unlock(&st->lock);
-        h6log("[h6isp] Stream[%u] SetProperty(%s) -> stillPending=1\n", st->channel, kname);
+        int64_t dt_ns = st->flash_pending ? (p_FigHostTimeToNanoseconds(mach_absolute_time()) - st->flash_t0_ns) : 0;
+        h6log("[h6isp] Stream[%u] SetProperty(%s) -> stillPending=1 flash=%d dt=%u ms\n",
+              st->channel, kname, st->flash_pending, (unsigned)(dt_ns >> 20));
         return 0;
     }
 

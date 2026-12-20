@@ -245,6 +245,16 @@ inherits the SE rootfs, so no `port_rootfs_6s.py` change is needed). Required ad
 `tools/ondevice/tbd/libSystem.tbd` link stub. Front camera path is unchanged (`rotate180=0` already).
 Verified live: device reported `N71AP` / `iPhone8,1`, user confirmed the back camera is right-way-up.
 
+## RESOLVED: rear LED flash and torch via the A9 ISP
+
+`tools/ondevice/h6isp_mediacapture.c` handles the rear `FlashMode` and `TorchLevel` properties. Torch uses ISP
+command `0x0603` with level 1–6 and `0x0602` to turn off. Still capture supports forced flash and automatic
+flash based on sampled preview brightness. It posts the pre-flash and flash-complete notifications and turns
+the LED off as soon as the ISP returns the still frame. `port_rootfs_6s.py` builds this plugin from source.
+
+Validated on the iPhone 6s N71AP running iOS 6.1.4. The shared plugin's flash path has not been tested on the
+iPhone SE running iOS 6.
+
 ## RESOLVED: Compass white background via plain Background@2x.png (2026-12-17)
 
 Compass opened full-screen with a working dial, heading and location, but the wood-grain background

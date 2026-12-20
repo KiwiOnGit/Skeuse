@@ -13,11 +13,12 @@ SkeuseTouchIDSB_FILES = springboard/SkeuseTouchIDSB.m common/SKTouchIDClient.m c
 SkeuseTouchIDSB_FRAMEWORKS = UIKit AudioToolbox CoreFoundation Security
 SkeuseTouchIDSB_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
 SkeuseTouchIDSB_CFLAGS = -fno-objc-arc -Wno-deprecated-declarations
+SkeuseTouchIDSB_LDFLAGS = -Wl,-U,_memchr -Wl,-U,_memcpy -Wl,-U,_memset
 
 SkeuseTouchIDPasscode_FILES = common/SKPasscodeStore.m prefs/SKPasscodeHook.m prefs/SKTouchIDListController.m prefs/SKEnrollController.m prefs/SKFingerprintView.m common/SKTouchIDClient.m
 SkeuseTouchIDPasscode_FRAMEWORKS = UIKit CoreGraphics AudioToolbox Security
 SkeuseTouchIDPasscode_PRIVATE_FRAMEWORKS = Preferences
-SkeuseTouchIDPasscode_LDFLAGS = -Wl,-U,_strcmp
+SkeuseTouchIDPasscode_LDFLAGS = -Wl,-U,_strcmp -Wl,-U,_memchr -Wl,-U,_memcpy -Wl,-U,_memset
 SkeuseTouchIDPasscode_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
 SkeuseTouchIDPasscode_CFLAGS = -fno-objc-arc -Wno-deprecated-declarations
 

@@ -19,8 +19,16 @@
  * com.apple.mobile.lockdown.plist (see prepare_se_rootfs.sh). */
 #include <CoreFoundation/CoreFoundation.h>
 #include <string.h>
+#include <sys/stat.h>
 
 extern CFTypeRef MGCopyAnswer(CFStringRef key);
+
+/* lockdownd runs with umask 022, creating checkin sockets as 0755 (root:daemon).
+ * Service agents running as mobile then cannot connect and lockdownd returns
+ * CheckinTimeout. Clear the mask so those sockets are connectable by mobile. */
+__attribute__((constructor)) static void skeuse_lockdown_init(void) {
+    umask(0);
+}
 
 static CFTypeRef skeuse_MGCopyAnswer(CFStringRef key) {
     if (key) {

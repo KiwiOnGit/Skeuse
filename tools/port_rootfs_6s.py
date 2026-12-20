@@ -63,6 +63,7 @@ SB = "System/Library/CoreServices/SpringBoard.app"
 DL = "Library/MobileSubstrate/DynamicLibraries"   # 6s full-screen Substrate tweak lives here
 FS_DYLIB = "SkeuseFullScreen.dylib"
 FS_PLIST = "SkeuseFullScreen.plist"
+LAYOUT_FIX = "Skeuse6sLayoutFix"
 SKEUSE_PANE = "Applications/Preferences.app/Skeuse.plist"
 MT = "System/Library/Frameworks/MediaToolbox.framework"
 TUN = "Library/Audio/Tunings"
@@ -304,11 +305,95 @@ class Port:
                 plistlib.dump(pane, f, fmt=plistlib.FMT_BINARY)
         self.say("Settings: added Full-Screen Apps and Respring to Skeuse")
 
+    def layout_fix(self):
+        """Build and install the 6s-specific Lock screen, keyboard and Camera layout fixes."""
+        tools = os.path.dirname(os.path.abspath(__file__))
+        src_dir = os.path.join(os.path.dirname(tools), "deploy", "layoutfix6s")
+        dylib, plist = (os.path.join(src_dir, f"{LAYOUT_FIX}.{ext}") for ext in ("dylib", "plist"))
+        builder = os.path.join(tools, "build_6s_layout_fix.sh")
+        sources = [builder, os.path.join(tools, f"{LAYOUT_FIX}.m"),
+                   os.path.join(tools, f"{LAYOUT_FIX}.plist")]
+        if (not os.path.isfile(dylib) or not os.path.isfile(plist) or
+                any(os.path.isfile(p) and os.path.getmtime(p) > os.path.getmtime(dylib) for p in sources)):
+            if self.dry or not shutil.which("xcrun") or not os.path.isfile(builder):
+                self.warn("6s layout fix not built (run tools/build_6s_layout_fix.sh on a Mac); skipped")
+                return
+            try:
+                subprocess.run(["bash", builder], check=True, capture_output=True)
+            except subprocess.CalledProcessError as e:
+                self.warn("tools/build_6s_layout_fix.sh failed: " + (e.stderr or b"").decode(errors="replace")[-300:])
+                return
+        if not (os.path.isfile(dylib) and os.path.isfile(plist)):
+            self.warn("6s layout fix still missing after build; skipped")
+            return
+        self.mkdirs(DL)
+        self.copy(dylib, f"{DL}/{LAYOUT_FIX}.dylib", 0o755)
+        self.copy(plist, f"{DL}/{LAYOUT_FIX}.plist", 0o644)
+        self.say(f"layout fix: {LAYOUT_FIX} -> {DL} (iPhone 6s only)")
+
+    def touchid(self):
+        """Build Touch ID from the user's iOS 10.2.1 root and install the resulting iOS 6 components."""
+        tools = os.path.dirname(os.path.abspath(__file__))
+        repo = os.path.dirname(tools)
+        source = os.path.join(tools, "touchid")
+        out = os.path.join(source, "out")
+        build = os.path.join(source, "build_touchid.sh")
+        launcher = os.path.join(repo, "tools", "ondevice", "out", "skeuse_xpc6launch")
+        required = ("skeuse_biometrickitd10", "skeuse_touchidd", "tidctl", "AppleMesaLib.plugin",
+                    "SkeuseTouchIDSB.dylib", "SkeuseTouchIDPasscode.dylib",
+                    "SkeuseTouchIDSB.plist", "SkeuseTouchIDPasscode.plist", "touchid_ridges.txt")
+        if not all(os.path.exists(os.path.join(out, name)) for name in required):
+            if self.dry or not shutil.which("xcrun") or not os.path.isfile(build):
+                self.warn("Touch ID build output missing (run tools/touchid/build_touchid.sh with THEOS set); skipped")
+                return
+            env = os.environ.copy()
+            env["IOS10"] = self.ios10
+            try:
+                subprocess.run(["bash", build], check=True, capture_output=True, env=env)
+            except subprocess.CalledProcessError as e:
+                detail = (e.stderr or b"").decode(errors="replace")[-300:]
+                self.warn("tools/touchid/build_touchid.sh failed: " + detail)
+                return
+        if not all(os.path.exists(os.path.join(out, name)) for name in required):
+            self.warn("Touch ID build output incomplete; skipped")
+            return
+        if not os.path.isfile(launcher):
+            self.warn("Touch ID launcher tools/ondevice/out/skeuse_xpc6launch missing; skipped")
+            return
+        for rel, src, mode in (
+                ("usr/libexec/skeuse_xpc6launch", launcher, 0o755),
+                ("usr/libexec/skeuse_biometrickitd10", os.path.join(out, "skeuse_biometrickitd10"), 0o755),
+                ("usr/libexec/skeuse_touchidd", os.path.join(out, "skeuse_touchidd"), 0o755),
+                ("usr/bin/tidctl", os.path.join(out, "tidctl"), 0o755),
+                ("System/Library/LaunchDaemons/com.skeuse.biometrickitd10.plist",
+                 os.path.join(source, "daemon", "com.skeuse.biometrickitd10.plist"), 0o644),
+                ("System/Library/LaunchDaemons/com.skeuse.touchidd.plist",
+                 os.path.join(source, "daemon", "com.skeuse.touchidd.plist"), 0o644)):
+            self.mkdirs(os.path.dirname(rel))
+            self.copy(src, rel, mode)
+        for rel in ("private/var/skeuse/biometrickitd10",):
+            self.mkdirs(rel)
+        plugin_src = os.path.join(out, "AppleMesaLib.plugin")
+        plugin_rel = "System/Library/Extensions/AppleBiometricSensor.kext/PlugIns/AppleMesaLib.plugin"
+        for root, dirs, files in os.walk(plugin_src):
+            rel_dir = os.path.relpath(root, plugin_src)
+            dest_dir = plugin_rel if rel_dir == "." else f"{plugin_rel}/{rel_dir}"
+            self.mkdirs(dest_dir)
+            for name in files:
+                rel = f"{dest_dir}/{name}"
+                self.copy(os.path.join(root, name), rel, 0o755 if name == "AppleMesaLib" else 0o644)
+        if os.path.isfile(os.path.join(out, "touchid_ridges.txt")):
+            self.mkdirs("usr/share/skeuse")
+            self.copy(os.path.join(out, "touchid_ridges.txt"), "usr/share/skeuse/touchid_ridges.txt", 0o644)
+        self.mkdirs(DL)
+        for stem in ("SkeuseTouchIDSB", "SkeuseTouchIDPasscode"):
+            for ext, mode in (("dylib", 0o755), ("plist", 0o644)):
+                self.copy(os.path.join(out, f"{stem}.{ext}"), f"{DL}/{stem}.{ext}", mode)
+        self.say("Touch ID: iOS 10.2.1 sensor daemon and iOS 6 integration installed")
+
     # 7
     def camera(self):
-        """Install the camera plugin built from tools/ondevice/h6isp_mediacapture.c. The overlay's copy rotates the
-        rear camera for the SE, so on the 6s its preview is upside down and it lacks the 6s autofocus. Built here
-        from source each time, so a stale tools/ondevice/out/ build is never installed."""
+        """Install H6ISP built from source with 6s orientation, autofocus and rear flash/torch support."""
         ondev = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ondevice")
         src, tbd = os.path.join(ondev, "h6isp_mediacapture.c"), os.path.join(ondev, "tbd", "libSystem.tbd")
         if self.dry or not shutil.which("xcrun") or not shutil.which("codesign"):
@@ -388,6 +473,8 @@ class Port:
         self.wifi()
         self.board_names()
         self.fullscreen()
+        self.layout_fix()
+        self.touchid()
         self.camera()
         self.bluetooth()
         self.tall_artwork()

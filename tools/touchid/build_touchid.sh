@@ -55,7 +55,8 @@ fi
 
 # iOS 6 tweaks
 if [ -n "$THEOS" ]; then
-  make -C ios6 THEOS="$THEOS"
+  make -C ios6 THEOS="$THEOS" TARGET_CODESIGN="${TARGET_CODESIGN:-codesign}" \
+    TARGET_CODESIGN_FLAGS="${TARGET_CODESIGN_FLAGS:---force -s -}"
   cp ios6/.theos/obj/debug/SkeuseTouchIDSB.dylib ios6/.theos/obj/debug/SkeuseTouchIDPasscode.dylib "$OUT/"
   cp ios6/springboard/SkeuseTouchIDSB.plist ios6/prefs/SkeuseTouchIDPasscode.plist "$OUT/"
 else
