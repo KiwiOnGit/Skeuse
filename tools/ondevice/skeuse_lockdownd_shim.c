@@ -19,8 +19,17 @@
  * com.apple.mobile.lockdown.plist (see prepare_se_rootfs.sh). */
 #include <CoreFoundation/CoreFoundation.h>
 #include <string.h>
+#include <sys/stat.h>
 
 extern CFTypeRef MGCopyAnswer(CFStringRef key);
+
+/* iOS 6 lockdownd runs with umask 022 here, creating /var/run/lockdown/checkin.<N>
+ * as 0755 (root:daemon). Service agents spawned as mobile (uid 501) then fail to
+ * connect and lockdownd returns CheckinTimeout. Clear umask so checkin sockets are
+ * connectable by mobile-owned agents (matching syslog.sock). */
+__attribute__((constructor)) static void skeuse_lockdown_init(void) {
+    umask(0);
+}
 
 static CFTypeRef skeuse_MGCopyAnswer(CFStringRef key) {
     if (key) {

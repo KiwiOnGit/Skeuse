@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /System/Library/Frameworks/CoreMedia.framework/CoreMedia
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _CMSessionMgrVibrateForSystemSoundWithDurationAndPattern, _CMSessionMgrVibratorStop ]
+...
