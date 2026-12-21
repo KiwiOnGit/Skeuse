@@ -32,8 +32,11 @@ this adds what differs on the 6s:
   5. CoreLocation / CoreMotion / locationd / VirtualAudio: change the SE's "N69" prefix to "N71" (both 6s boards).
      Not needed to boot: skipped with a warning when the bytes are not the expected ones (or codesign is missing).
 
-  6. SkeuseFullScreen and Settings controls for full-screen or native iOS 6 app layouts.
-  7. Camera: H6ISP.mediacapture built from tools/ondevice/h6isp_mediacapture.c (6s rear orientation + autofocus).
+  6. Display Zoom (preferred): libSkeuSEZoom.dylib built from tools/ondevice/skeuse_6s_zoom.c and injected into
+     com.apple.backboardd.plist. Reports 640x1136 (320x568@2x) to iOS 6 and hardware-scales SwapSetLayer dstRect
+     to 750x1334 via the A9 display controller so every app renders native 4" layouts edge-to-edge at 60 fps.
+     Off switch: /private/var/tmp/skeuse_no_zoom. Falls back to SkeuseFullScreen when xcrun/codesign is unavailable.
+  7. Camera: H6ISP.mediacapture built from tools/ondevice/h6isp_mediacapture.c (6s rear orientation + autofocus + flash).
      Needs a Mac with Xcode tools; skipped with a warning otherwise.
   8. Bluetooth: the 6s's BCM4350C5 (Albarossa) HCD firmware, taken out of the 6s's iOS 10.2.1 BlueTool, and
      /etc/bluetool/<product-id>.{boot,init,deepsleep}.script for N71AP and N71mAP (iOS 6 BlueTool looks the scripts
@@ -45,6 +48,13 @@ this adds what differs on the 6s:
      Notification Center got no linen: each -568h image in SpringBoard.app gets -667h-375w links. Apps look up
      the plain name instead: Compass gets Background@2x.png (as prepare_se_rootfs.sh step 5b1 does for new
      releases). The SE asks for neither name.
+
+  10. Touch ID: the SE's iOS 10.2.1 biometrickitd + AppleMesaLib.plugin are byte-identical on the 6s. Installs what
+     tools/touchid/build_touchid.sh put in tools/touchid/out (same files as prepare_se_rootfs.sh step 5c2); skipped
+     with a warning if it has not been run.
+  11. Taptic Engine vibration: libSkeuSE6sVibe.dylib built from tools/ondevice/skeuse_6s_vibe.c and injected into
+     com.apple.mediaserverd.plist (bridges system vibration calls to audio-actuator / CS35L19/CS35L21).
+     Off switch: /private/var/tmp/skeuse_no_vibe.
 
 Not done yet: AOP firmware, cellular.
 --owners: the owners.json overlay.py wrote; entries for every added file are put in it (root:wheel).
@@ -63,6 +73,10 @@ SB = "System/Library/CoreServices/SpringBoard.app"
 DL = "Library/MobileSubstrate/DynamicLibraries"   # 6s full-screen Substrate tweak lives here
 FS_DYLIB = "SkeuseFullScreen.dylib"
 FS_PLIST = "SkeuseFullScreen.plist"
+ZOOM_DYLIB = "libSkeuSEZoom.dylib"
+VIBE_DYLIB = "libSkeuSE6sVibe.dylib"
+BACKBOARDD_PLIST = "System/Library/LaunchDaemons/com.apple.backboardd.plist"
+MEDIASERVERD_PLIST = "System/Library/LaunchDaemons/com.apple.mediaserverd.plist"
 SKEUSE_PANE = "Applications/Preferences.app/Skeuse.plist"
 MT = "System/Library/Frameworks/MediaToolbox.framework"
 TUN = "Library/Audio/Tunings"
@@ -304,6 +318,102 @@ class Port:
                 plistlib.dump(pane, f, fmt=plistlib.FMT_BINARY)
         self.say("Settings: added Full-Screen Apps and Respring to Skeuse")
 
+    def inject_dylib(self, plist_rel, dylib_path):
+        """Append dylib_path to EnvironmentVariables.DYLD_INSERT_LIBRARIES in a LaunchDaemon plist."""
+        path = self.s(plist_rel)
+        if not os.path.isfile(path):
+            self.warn(f"{plist_rel} missing, skipped injecting {dylib_path}")
+            return False
+        with open(path, "rb") as f:
+            pl = plistlib.load(f)
+        env = pl.setdefault("EnvironmentVariables", {})
+        cur = env.get("DYLD_INSERT_LIBRARIES", "")
+        libs = [x for x in cur.split(":") if x]
+        if dylib_path not in libs:
+            libs.append(dylib_path)
+            env["DYLD_INSERT_LIBRARIES"] = ":".join(libs)
+            if not self.dry:
+                with open(path, "wb") as f:
+                    plistlib.dump(pl, f, fmt=plistlib.FMT_BINARY)
+        return True
+
+    # 6a
+    def display_zoom(self):
+        """Build and install libSkeuSEZoom.dylib (640x1136 -> 750x1334 hardware scaling in backboardd)."""
+        tools = os.path.dirname(os.path.abspath(__file__))
+        builder = os.path.join(tools, "build_6s_zoom.sh")
+        if self.dry or not shutil.which("xcrun") or not shutil.which("codesign") or not os.path.isfile(builder):
+            self.warn("Display Zoom not built (needs a Mac with Xcode tools); falling back to SkeuseFullScreen")
+            return False
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, ZOOM_DYLIB)
+            r = subprocess.run(["bash", builder, out], capture_output=True)
+            if r.returncode != 0 or not os.path.isfile(out):
+                self.warn("tools/build_6s_zoom.sh failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
+                return False
+            self.mkdirs("usr/lib")
+            self.copy(out, f"usr/lib/{ZOOM_DYLIB}", 0o755)
+        if not self.inject_dylib(BACKBOARDD_PLIST, f"/usr/lib/{ZOOM_DYLIB}"):
+            return False
+        self.say(f"display zoom: /usr/lib/{ZOOM_DYLIB} -> {BACKBOARDD_PLIST} (iPhone 6s only)")
+        return True
+
+    # 11
+    def taptic_vibe(self):
+        """Build and install libSkeuSE6sVibe.dylib (Taptic Engine bridge in mediaserverd)."""
+        tools = os.path.dirname(os.path.abspath(__file__))
+        builder = os.path.join(tools, "build_6s_vibe.sh")
+        if self.dry or not shutil.which("xcrun") or not shutil.which("codesign") or not os.path.isfile(builder):
+            self.warn("Taptic Engine vibration library not built (needs a Mac with Xcode tools); skipped")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, VIBE_DYLIB)
+            r = subprocess.run(["bash", builder, out], capture_output=True)
+            if r.returncode != 0 or not os.path.isfile(out):
+                self.warn("tools/build_6s_vibe.sh failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
+                return
+            self.mkdirs("usr/lib")
+            self.copy(out, f"usr/lib/{VIBE_DYLIB}", 0o755)
+        if self.inject_dylib(MEDIASERVERD_PLIST, f"/usr/lib/{VIBE_DYLIB}"):
+            self.say(f"vibration: /usr/lib/{VIBE_DYLIB} -> {MEDIASERVERD_PLIST} (iPhone 6s Taptic Engine)")
+
+    # 10
+    def touchid(self):
+        """Touch ID, as prepare_se_rootfs.sh step 5c2 does for the SE, from tools/touchid/out."""
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out, daemon = os.path.join(repo, "tools", "touchid", "out"), os.path.join(repo, "tools", "touchid", "daemon")
+        need = ["skeuse_biometrickitd10", "skeuse_touchidd", "tidctl"]
+        if not all(os.path.isfile(os.path.join(out, n)) for n in need) or not os.path.isdir(os.path.join(out, "AppleMesaLib.plugin")):
+            self.warn("Touch ID not built (run tools/touchid/build_touchid.sh); skipped")
+            return
+        for n in ("usr/libexec", "usr/bin", "usr/share/skeuse", "private/var/skeuse", "private/var/skeuse/biometrickitd10",
+                  "System/Library/LaunchDaemons", "System/Library/Extensions/AppleBiometricSensor.kext/PlugIns"):
+            self.mkdirs(n)
+        self.copy(os.path.join(out, "skeuse_biometrickitd10"), "usr/libexec/skeuse_biometrickitd10", 0o755)
+        self.copy(os.path.join(out, "skeuse_touchidd"), "usr/libexec/skeuse_touchidd", 0o755)
+        self.copy(os.path.join(out, "tidctl"), "usr/bin/tidctl", 0o755)
+        plugin = "System/Library/Extensions/AppleBiometricSensor.kext/PlugIns/AppleMesaLib.plugin"
+        if not self.dry and os.path.isdir(self.s(plugin)):
+            shutil.rmtree(self.s(plugin))
+        for root, dirs, files in os.walk(os.path.join(out, "AppleMesaLib.plugin")):
+            rel = plugin + ("/" + os.path.relpath(root, os.path.join(out, "AppleMesaLib.plugin")) if root != os.path.join(out, "AppleMesaLib.plugin") else "")
+            self.mkdirs(rel)
+            for f in files:
+                src = os.path.join(root, f)
+                self.copy(src, f"{rel}/{f}", 0o755 if os.access(src, os.X_OK) else 0o644)
+        for n in ("com.skeuse.biometrickitd10.plist", "com.skeuse.touchidd.plist"):
+            self.copy(os.path.join(daemon, n), f"System/Library/LaunchDaemons/{n}", 0o644)
+        if os.path.isfile(os.path.join(out, "touchid_ridges.txt")):
+            self.copy(os.path.join(out, "touchid_ridges.txt"), "usr/share/skeuse/touchid_ridges.txt", 0o644)
+        if os.path.isfile(os.path.join(out, "SkeuseTouchIDSB.dylib")):
+            self.mkdirs(DL)
+            for t in ("SkeuseTouchIDSB", "SkeuseTouchIDPasscode"):
+                self.copy(os.path.join(out, t + ".dylib"), f"{DL}/{t}.dylib", 0o755)
+                self.copy(os.path.join(out, t + ".plist"), f"{DL}/{t}.plist", 0o644)
+        else:
+            self.warn("Touch ID iOS 6 tweaks not built (THEOS unset when running build_touchid.sh): no Lock screen / Settings UI")
+        self.say("Touch ID: biometrickitd10 + skeuse_touchidd + AppleMesaLib.plugin + iOS 6 tweaks")
+
     # 7
     def camera(self):
         """Install the camera plugin built from tools/ondevice/h6isp_mediacapture.c. The overlay's copy rotates the
@@ -387,10 +497,13 @@ class Port:
         self.multitouch()
         self.wifi()
         self.board_names()
-        self.fullscreen()
+        if not self.display_zoom():
+            self.fullscreen()
         self.camera()
         self.bluetooth()
         self.tall_artwork()
+        self.touchid()
+        self.taptic_vibe()
         if self.owners_path and not self.dry:
             tmp = self.owners_path + ".tmp"
             with open(tmp, "w") as f:
