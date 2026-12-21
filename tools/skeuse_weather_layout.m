@@ -2,6 +2,9 @@
 // iOS 6.1.4 Weather layouts for the 6s. Built into SkeuseFullScreen.
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
+
+extern void skeuse_logf(const char *msg);
 
 typedef struct { float x, y, w, h; } Rect;
 typedef struct { float a, b, c, d, tx, ty; } Transform;
@@ -25,10 +28,18 @@ extern void *method_setImplementation(void *, void *);
 @end
 
 // The forecast is drawn at fixed offsets in a 320 pt canvas. Give the card
-// that coordinate space, leaving the pager and its touch targets at 375 pt.
+// that coordinate space, leaving the pager and its touch targets at panel width.
+extern float skeuse_panel_width(void);   // this board's panel width in points (skeuse_fullscreen.c)
 static id (*initCard)(id, SEL, Rect);
 static id fitCard(id self, SEL cmd, Rect frame) {
-    if (frame.w != 375 || frame.h < 600) return initCard(self, cmd, frame);
+    // The 6s card frame is 375x619 pt; the 6s Plus's is 360x592 pt, so only
+    // require room for the unscaled 320x512 card, not 600 pt of height.
+    char b[128];
+    snprintf(b, sizeof b, "weather card frame %.0fx%.0f panel=%.0f", frame.w, frame.h, skeuse_panel_width());
+    skeuse_logf(b);
+    if (frame.w != skeuse_panel_width() || frame.w < 320 || frame.h < 512)
+        return initCard(self, cmd, frame);
+    skeuse_logf("weather card fitted");
     float scale = frame.w / 320;
     Rect card = {frame.x + (frame.w - 320) / 2, frame.y + (frame.h - 512) / 2, 320, 512};
     id view = initCard(self, cmd, card);
@@ -40,8 +51,9 @@ static void (*layoutWidget)(id, SEL);
 static void fitWidget(id self, SEL cmd) {
     id parent = [self superview];
     Rect frame = [self frame];
-    if (parent && [parent bounds].w == 375 && frame.w == 316) {
-        frame.w = 371;
+    float panel = skeuse_panel_width();
+    if (parent && [parent bounds].w == panel && frame.w == 316) {
+        frame.w = panel - 4;
         [self setFrame:frame];
         id siblings = [parent subviews];
         for (unsigned i = 0; i < [siblings count]; i++) {

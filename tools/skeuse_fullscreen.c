@@ -44,13 +44,13 @@
  * Native SpringBoard is preserved automatically: its UIScreen bounds are already 375x667,
  * so the swizzle is a no-op there.
  *
- * 6s-specific: the 375x667pt dimensions are hard-coded, so this tweak must only be
- * installed on the 6s. That is enforced by the install path -- tools/port_rootfs_6s.py
- * drops it into the rootfs only on the 6s hardware step; it is never shipped on the SE.
+ * 6s family only: the panel size comes from the board (kPanels: 375x667pt on the 6s,
+ * 360x640pt on the 6s Plus). tools/port_rootfs_6s.py drops the tweak into the rootfs only
+ * on the 6s / 6s Plus hardware step; it is never shipped on the SE.
  * A MobileGestalt ProductType device gate was tried and VERIFIED NOT TO WORK: MGCopyAnswer
  * returns no ProductType inside sandboxed apps (Settings, etc.), so the gate silently
  * skipped full-screen for exactly the apps that need it while passing in unsandboxed CLI
- * tools -- the 6s-only install is the correct guard instead.
+ * tools -- the hardware-step install is the correct guard instead.
  * Settings > Skeuse > Full-Screen Apps controls normal apps on launch. Calculator
  * and Notes always keep their 568pt layouts. The emergency off switch disables
  * all hooks: /private/var/tmp/skeuse_no_fullscreen.
@@ -72,10 +72,18 @@ extern const char *_dyld_get_image_name(uint32_t);
 typedef struct { float x, y, w, h; } Rect;
 typedef void *id; typedef void *SEL; typedef void *Class; typedef void *Method; typedef void *IMP;
 
-/* 6s point dimensions (750x1334 @2x); 20pt status bar for applicationFrame. */
-#define FS_W         375.0f
-#define FS_H         667.0f
+/* UIKit canvas size in points, per board (sysctl hw.model). The 6s uses 375x667 pt at 2x.
+ * On N66AP, use 360x640 pt at 3x for the 1080x1920 panel. The camera plugin probes the
+ * board the same way; a MobileGestalt ProductType gate cannot be used (MGCopyAnswer returns nothing in
+ * sandboxed apps, see above). Unknown boards keep the 6s panel. 20pt status bar for applicationFrame. */
 #define FS_STATUSBAR 20.0f
+typedef struct { const char *prefix; float w, h; } Panel;
+static const Panel kPanels[] = {
+    { "N71", 375.0f, 667.0f },   /* iPhone 6s (N71AP / N71mAP), 750x1334 @2x */
+    { "N66", 360.0f, 640.0f },   /* iPhone 6s Plus (N66AP / N66mAP), 1080x1920 @3x */
+    { 0, 0, 0 }
+};
+static float g_panel_w = 375.0f, g_panel_h = 667.0f;   /* this device's panel, in points */
 
 #define OFF_PATH "/private/var/tmp/skeuse_no_fullscreen"
 #define LOG_PATH "/private/var/tmp/skeuse_fullscreen.log"
@@ -147,12 +155,29 @@ static const char *kBlacklist[] = { 0 };
 typedef struct { const char *needle; float w, h; } FourInch;
 static const FourInch kFourInch[] = {
     { "/Calculator.app/",  320.0f, 568.0f },
-    { "/MobileNotes.app/", 375.0f, 568.0f },
+    { "/MobileNotes.app/", 0.0f, 568.0f },   /* w 0 = the panel width (375pt on the 6s) */
     { 0, 0, 0 }
 };
 
-/* Dimensions this process reports; default to the full 6s panel, overridden for 4" apps. */
-static float g_w = FS_W, g_h = FS_H;
+/* Dimensions this process reports; default to the full panel, overridden for 4" apps. */
+static float g_w = 375.0f, g_h = 667.0f;
+
+extern int sysctlbyname(const char *, void *, size_t *, void *, size_t);
+static void probe_panel(void) {
+    char buf[64];
+    size_t len = sizeof buf;
+    memset(buf, 0, sizeof buf);
+    if (sysctlbyname("hw.model", buf, &len, NULL, 0) != 0) return;
+    for (int i = 0; kPanels[i].prefix; i++) {
+        size_t n = strlen(kPanels[i].prefix);
+        if (!strncmp(buf, kPanels[i].prefix, n)) { g_panel_w = kPanels[i].w; g_panel_h = kPanels[i].h; return; }
+    }
+}
+
+/* The device's panel width in points, for the other tweak sources (skeuse_weather_layout.m). */
+float skeuse_panel_width(void) { return g_panel_w; }
+/* Also the panel height: the keyboard host is sometimes laid out before it has a superview. */
+float skeuse_panel_height(void) { return g_panel_h; }
 
 static void logln(const char *msg, const char *exe) {
     int fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0644);
@@ -160,6 +185,15 @@ static void logln(const char *msg, const char *exe) {
     char b[320];
     int n = snprintf(b, sizeof b, "%s exe=%s\n", msg, exe ? exe : "?");
     if (n > 0) write(fd, b, (size_t)(n < (int)sizeof b ? n : (int)sizeof b - 1));
+    close(fd);
+}
+
+/* One-line diagnostics for the other tweak sources (no newline needed). */
+void skeuse_logf(const char *msg) {
+    int fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return;
+    if (msg) write(fd, msg, strlen(msg));
+    write(fd, "\n", 1);
     close(fd);
 }
 
@@ -180,10 +214,18 @@ static void skeuse_fullscreen_init(void) {
     if (exe) for (int i = 0; kBlacklist[i]; i++)
         if (strstr(exe, kBlacklist[i])) { logln("skip (blacklist)", exe); return; }
 
-    /* 4" (568pt) apps get the iPhone-5 screen (per-app width); everyone else the real 667pt panel. */
+    /* 4" (568pt) apps get the iPhone-5 screen (per-app width); everyone else the real panel. */
+    probe_panel();
+    g_w = g_panel_w;
+    g_h = g_panel_h;
     int fourinch = 0;
     if (exe) for (int i = 0; kFourInch[i].needle; i++)
-        if (strstr(exe, kFourInch[i].needle)) { g_w = kFourInch[i].w; g_h = kFourInch[i].h; fourinch = 1; break; }
+        if (strstr(exe, kFourInch[i].needle)) {
+            g_w = kFourInch[i].w > 0 ? kFourInch[i].w : g_panel_w;
+            g_h = kFourInch[i].h;
+            fourinch = 1;
+            break;
+        }
 
     void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_NOW);
     Class  (*getClass)(const char *)    = (Class (*)(const char *))dlsym(objc, "objc_getClass");
@@ -194,7 +236,7 @@ static void skeuse_fullscreen_init(void) {
 
     if (!fourinch && exe && strstr(exe, ".app/") && !strstr(exe, "/SpringBoard.app/") && native_mode()) {
         /* Weather's day/night glass and hourly belt only ship as -568h art.
-         * In full-screen mode the tweak fits the same card to the 6s instead. */
+         * In full-screen mode the tweak fits the same card to the panel instead. */
         if (strstr(exe, "/Weather.app/")) {
             g_w = 320.0f;
             g_h = 568.0f;
