@@ -68,7 +68,10 @@ as n71 / n71m, byte for byte (same sha256s as the table above), so no extra rele
         --delta skeuse-kernel.delta --out skeuse-kernel-$t.delta --target $t
     done
 
-Booted on N66AP (Samsung A9): iOS 6.1.4 reaches Setup and the home screen, and touch, the display, artwork, Settings, Photos,
-the keyboard and both cameras (including flash) work. Cellular does not work yet. The n66m patch was made the same way but
+Booted on N66AP (Samsung A9): iOS 6.1.4 reaches Setup and the home screen, and touch, the display, Wi-Fi, Bluetooth, the
+speaker and microphone, artwork, Settings, Photos, the keyboard, the battery and charging indicator, the compass and both
+cameras work; the LED flash fires for photos and as a video light while recording (tools/skeuse_torchfix.c supplies the
+thermal level Celestial's torch gate asks for). Vibration does not work and the gyroscope is untested.
+Cellular does not work yet. The n66m patch was made the same way but
 has not been booted: I have no TSMC 6s Plus. The board ids are 0x8000/0x06 (n66ap) and 0x8003/0x06 (n66map) from the
 10.2.1 BuildManifest.

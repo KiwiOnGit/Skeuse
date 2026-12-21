@@ -60,7 +60,7 @@ Verified on a real iPhone SE (1st gen) unless marked otherwise.
 
 **iPhone 6s (iOS 6.1.4)** — The [N71AP test phone](docs/sep_live_boot_6s.md) reached the home screen. Touch, Wi-Fi, Bluetooth (including audio on the Murata module), both cameras and Voice Memos work. Cellular doesn't work.
 
-**iPhone 6s Plus (iOS 6.1.4)** — The N66AP test phone reached Setup and the home screen. Touch, the full-screen layout, artwork, Settings, Photos, the full-width keyboard and both cameras (including flash) work. Cellular doesn't work; Bluetooth is untested.
+**iPhone 6s Plus (iOS 6.1.4)** — The N66AP test phone reached Setup and the home screen. Touch, Wi-Fi, Bluetooth, the speaker and microphone, the full-screen layout, artwork, Settings, Photos, the full-width keyboard, the battery and charging indicator, the compass and both cameras work; the LED flash fires for photos and as a video light while recording. Vibration doesn't work. Cellular doesn't work; the gyroscope is untested.
 
 The full, dated lists live in [WORKING.md](WORKING.md) (what works), [TODO.md](TODO.md) (what does not), and [docs/ios7_port.md](docs/ios7_port.md) (iOS 7 bring-up notes).
 

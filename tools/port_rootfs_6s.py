@@ -38,7 +38,9 @@ family (PROFILES below holds the per-device values):
      boards). Not needed to boot: skipped with a warning when the bytes are not the expected ones (or codesign is
      missing).
 
-  6. SkeuseFullScreen and Settings controls for full-screen or native iOS 6 app layouts.
+  6. SkeuseFullScreen and Settings controls for full-screen or native iOS 6 app layouts; SkeuseTorchFix for the
+     LED torch during video recording (mediaserverd asks libsystem_c for the thermal level before it passes the
+     torch level to the camera, and gets "unavailable" on the port).
   7. Camera: H6ISP.mediacapture built from tools/ondevice/h6isp_mediacapture.c (rear orientation + autofocus).
      Needs a Mac with Xcode tools; skipped with a warning otherwise.
   8. Bluetooth: the phone's BCM4350C5 (Albarossa) HCD firmware, taken out of its iOS 10.2.1 BlueTool, and
@@ -71,6 +73,8 @@ SB = "System/Library/CoreServices/SpringBoard.app"
 DL = "Library/MobileSubstrate/DynamicLibraries"   # 6s-family full-screen Substrate tweak lives here
 FS_DYLIB = "SkeuseFullScreen.dylib"
 FS_PLIST = "SkeuseFullScreen.plist"
+TF_DYLIB = "SkeuseTorchFix.dylib"      # 6s-family mediaserverd tweak (video-recording torch)
+TF_PLIST = "SkeuseTorchFix.plist"
 SKEUSE_PANE = "Applications/Preferences.app/Skeuse.plist"
 MT = "System/Library/Frameworks/MediaToolbox.framework"
 TUN = "Library/Audio/Tunings"
@@ -397,6 +401,35 @@ class Port:
         self.display_settings()
         self.say(f"full-screen: {FS_DYLIB} + {FS_PLIST} -> {DL} ({self.p['name']} only)")
 
+    def torchfix(self):
+        """Install the video-torch Substrate tweak (mediaserverd). Before Celestial sends the torch level to
+        the camera stream it refreshes the live source's maximum torch level from OSThermalNotificationCurrentLevel();
+        with the thermal notification state unavailable (-1) the cap stays 0.0 and the request is skipped, so the
+        LED never lights while recording. The tweak answers 0 (normal) when the real call is unavailable. See
+        tools/skeuse_torchfix.c."""
+        tools = os.path.dirname(os.path.abspath(__file__))
+        src_dir = os.path.join(os.path.dirname(tools), "deploy", "torchfix")
+        dylib, plist = os.path.join(src_dir, TF_DYLIB), os.path.join(src_dir, TF_PLIST)
+        builder = os.path.join(tools, "build_torchfix.sh")
+        sources = [builder, os.path.join(tools, "skeuse_torchfix.c")]
+        if (not os.path.isfile(dylib) or not os.path.isfile(plist) or
+                any(os.path.isfile(p) and os.path.getmtime(p) > os.path.getmtime(dylib) for p in sources)):
+            if self.dry or not shutil.which("xcrun") or not os.path.isfile(builder):
+                self.warn("torch tweak not built (run tools/build_torchfix.sh on a Mac); skipped")
+                return
+            try:
+                subprocess.run(["bash", builder], check=True, capture_output=True)
+            except subprocess.CalledProcessError as e:
+                self.warn("tools/build_torchfix.sh failed: " + (e.stderr or b"").decode(errors="replace")[-200:])
+                return
+            if not (os.path.isfile(dylib) and os.path.isfile(plist)):
+                self.warn("torch tweak still missing after build; skipped")
+                return
+        self.mkdirs(DL)
+        self.copy(dylib, f"{DL}/{TF_DYLIB}", 0o755)
+        self.copy(plist, f"{DL}/{TF_PLIST}", 0o644)
+        self.say(f"torch: {TF_DYLIB} + {TF_PLIST} -> {DL} ({self.p['name']} only)")
+
     def display_settings(self):
         path = self.s(SKEUSE_PANE)
         if not os.path.isfile(path):
@@ -625,6 +658,7 @@ class Port:
         self.wifi()
         self.board_names()
         self.fullscreen()
+        self.torchfix()
         self.camera()
         self.iris_artwork()
         self.bluetooth()
