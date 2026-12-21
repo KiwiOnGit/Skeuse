@@ -2,7 +2,7 @@
 
 **Legacy iOS versions on A9**
 
-Skeuse runs **iOS 6.1.4** on the **iPhone SE (1st generation)** and **iPhone 6s**. The iPhone SE also runs **iOS 7.1.2**.
+Skeuse runs **iOS 6.1.4** on the **iPhone SE (1st generation)**, the **iPhone 6s** and the **iPhone 6s Plus**. The iPhone SE also runs **iOS 7.1.2**.
 
 ---
 
@@ -20,6 +20,7 @@ Use **[Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager)**: it downloa
 |---|---|---|---|
 | iPhone SE (1st gen, `n69` / `iPhone8,4`) | A9 | iOS 6.1.4, iOS 7.1.2 | Supported |
 | iPhone 6s (`n71` / `iPhone8,1`) | A9 | iOS 6.1.4 | [Tested on N71AP](docs/kernel_6s.md#tested), N71mAP untested |
+| iPhone 6s Plus (`n66` / `iPhone8,2`) | A9 | iOS 6.1.4 | [Tested on N66AP](docs/kernel_6s.md#iphone-6s-plus), N66mAP untested |
 | Additional devices & processors | — | — | Planned |
 
 ---
@@ -58,6 +59,8 @@ Verified on a real iPhone SE (1st gen) unless marked otherwise.
 | Cellular, iCloud/iMessage, Siri, App Store, AirDrop | in progress | in progress |
 
 **iPhone 6s (iOS 6.1.4)** — The [N71AP test phone](docs/sep_live_boot_6s.md) reached the home screen. Touch, Wi-Fi, Bluetooth (including audio on the Murata module), both cameras and Voice Memos work. Cellular doesn't work.
+
+**iPhone 6s Plus (iOS 6.1.4)** — The N66AP test phone reached Setup and the home screen. Touch, the full-screen layout, artwork, Settings, Photos, the full-width keyboard and both cameras (including flash) work. Cellular doesn't work; Bluetooth is untested.
 
 The full, dated lists live in [WORKING.md](WORKING.md) (what works), [TODO.md](TODO.md) (what does not), and [docs/ios7_port.md](docs/ios7_port.md) (iOS 7 bring-up notes).
 
