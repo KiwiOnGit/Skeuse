@@ -1,0 +1,9 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ armv7s-ios ]
+install-name: /usr/lib/libSystem.B.dylib
+exports:
+  - targets: [ armv7s-ios ]
+    symbols: [ _socket, _connect, _dlsym, _dlopen, _strcmp, _access, _syslog, _close, _read, _write, _malloc, _free, _setsockopt, _memcpy, _memset, _xpc_dictionary_create, _xpc_dictionary_get_data,
+               _xpc_dictionary_get_uint64, _xpc_dictionary_set_data, _xpc_dictionary_set_bool, dyld_stub_binder ]
+...

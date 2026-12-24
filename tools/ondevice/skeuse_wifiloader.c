@@ -59,6 +59,7 @@ int close(int);
 void *malloc(unsigned long);
 void free(void *);
 void *memcpy(void *, const void *, unsigned long);
+void *memset(void *, int, unsigned long);
 int strncmp(const char *, const char *, unsigned long);
 unsigned long strlen(const char *);
 unsigned int sleep(unsigned int);
@@ -71,6 +72,11 @@ typedef struct {
     uint32_t firmwareSize, nvramSize, regSize, txCapSize;
     int32_t fwMatchIndex, nvramMatchIndex, regMatchIndex;
 } PrepIn;
+// A7 (n51) driver: same selectors and same 0x58 ImageMap, older 0x30 request (from iOS 10's wifiFirmwareLoaderLegacy).
+typedef struct {
+    uint64_t firmwareSize, nvramSize, regSize, txCapSize;
+    int32_t fwMatchIndex, nvramMatchIndex, regMatchIndex, _pad;
+} PrepInLegacy;
 typedef struct {
     uint64_t firmwareAddress, firmwareLength;
     uint32_t isMfg, _pad0;
@@ -81,6 +87,7 @@ typedef struct {
     uint8_t txCapOverrideFlag, _pad2[7];
 } __attribute__((aligned(8))) ImageMap;
 _Static_assert(sizeof(PrepIn) == 0x1c, "PrepIn");
+_Static_assert(sizeof(PrepInLegacy) == 0x30, "PrepInLegacy");
 _Static_assert(sizeof(ImageMap) == 0x58, "ImageMap");
 _Static_assert(offsetof(ImageMap, nvramAddress) == 0x18, "nvram");
 _Static_assert(offsetof(ImageMap, regAddress) == 0x28, "reg");
@@ -109,6 +116,7 @@ static int resolve(CFArrayRef req, const char *key, int32_t *idx, long *size, ch
         if (!rel || CFGetTypeID(rel) != CFStringGetTypeID() || !CFStringGetCString(rel, r, sizeof r, UTF8)) continue;
         snprintf(path, plen, FWDIR "%s", r);
         fd = open(path, 0);
+        if (fd < 0) printf("%s: cannot open %s\n", key, path);
         if (fd >= 0) {
             *idx = (int32_t)i;
             *size = (long)lseek(fd, 0, 2);
@@ -224,6 +232,13 @@ int main(int argc, char **argv) {
     ImageMap m = {0};
     size_t osz = sizeof m;
     kr = IOConnectCallStructMethod(c, 2, &in, sizeof in, &m, &osz);
+    if (kr == (kern_return_t)0xe00002c2) {  // kIOReturnBadArgument: request size mismatch, so try the A7 layout
+        PrepInLegacy il = {in.firmwareSize, in.nvramSize, in.regSize, in.txCapSize, in.fwMatchIndex, in.nvramMatchIndex, in.regMatchIndex, 0};
+        memset(&m, 0, sizeof m);
+        osz = sizeof m;
+        printf("0x1c request rejected, using the 0x30 layout\n");
+        kr = IOConnectCallStructMethod(c, 2, &il, sizeof il, &m, &osz);
+    }
     printf("sel2 prepareImageMap = 0x%x out %lu fw@%llx/%llx nv@%llx/%llx reg@%llx/%llx tx@%llx/%llx\n", kr,
            (unsigned long)osz, m.firmwareAddress, m.firmwareLength, m.nvramAddress, m.nvramLength,
            m.regAddress, m.regLength, m.txCapAddress, m.txCapLength);

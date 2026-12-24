@@ -1,0 +1,13 @@
+#!/bin/sh
+# Switch the UI between processor drawing (soft) and the graphics chip (gpu). "try [seconds]" goes back to soft by itself
+# unless /private/var/root/gpu/keep appears in time. The live plist stays "soft" on disk until "keep", so a reboot is safe.
+D=/private/var/root/gpu; P=/System/Library/LaunchDaemons/com.apple.backboardd.plist
+put() { cp $D/bb.$1.plist $P.tmp && chown root:wheel $P.tmp && chmod 644 $P.tmp && mv -f $P.tmp $P && sync; }
+restart() { launchctl unload $P; sleep 1; launchctl load $P; }
+case "$1" in
+soft) put soft; restart; echo soft ;;
+try) rm -f $D/keep; launchctl unload $P; put gpu; sleep 1; launchctl load $P; put soft; echo "gpu on for ${2:-40}s"
+  sleep ${2:-40}; if [ -f $D/keep ]; then put gpu; echo kept; else restart; echo "back to soft"; fi ;;
+keep) touch $D/keep; echo keeping ;;
+*) echo "skeuse_gpu soft | try [seconds] | keep"; exit 1 ;;
+esac

@@ -157,6 +157,16 @@ typedef struct {
 #define H6_NUM_STREAMS  2
 #define H6_NUM_SLOTS    8
 #define H6_ASSET_DIR    "/System/Library/MediaCapture/H6ISP"
+/* Rear full-resolution size and ISP firmware. -DSKEUSE_5S: A7, IMX164. Default: SE, IMX247. */
+#ifdef SKEUSE_5S
+#define H6_FULL_W 3264
+#define H6_FULL_H 2448
+#define H6_FW_NAME "adc-athena.bin"
+#else
+#define H6_FULL_W 4032
+#define H6_FULL_H 3024
+#define H6_FW_NAME "adc-poseidon.bin"
+#endif
 #define H6_LOG_PATH     "/var/log/skeuse_h6isp.log"
 #define PIXFMT_420V     0x34323076u /* '420v' */
 #define PIXFMT_420F     0x34323066u /* '420f' */
@@ -837,7 +847,7 @@ static void recycle_free_slots_locked(H6Stream *st) {
     uint64_t async_ref[8];
     for (int i = 0; i < H6_NUM_SLOTS; i++) {
         H6BufferSlot *s = &st->slots[i];
-        CVPixelBufferRef chk_pb = st->out_w != 4032 && s->bgra_pb ? s->bgra_pb : s->pb;
+        CVPixelBufferRef chk_pb = st->out_w != H6_FULL_W && s->bgra_pb ? s->bgra_pb : s->pb;
         if (!s->in_isp && s->pb && s->surf && chk_pb && p_CFGetRetainCount(chk_pb) == 1) {
             struct H6ISPSendBufferArgs arg;
             memset(&arg, 0, sizeof(arg));
@@ -973,7 +983,7 @@ static int isp_ensure_powered_locked(H6Device *dev) {
      * calling sel 6 while powering on returns 0xe00002eb (kIOReturnAborted)! */
     if (kr != 0) {
         char fw_path[256];
-        snprintf(fw_path, sizeof(fw_path), "%s/adc-poseidon.bin", H6_ASSET_DIR);
+        snprintf(fw_path, sizeof(fw_path), "%s/%s", H6_ASSET_DIR, H6_FW_NAME);
         size_t fw_len = 0;
         uint8_t *fw_buf = load_file_blob(fw_path, &fw_len);
         if (!fw_buf) return -1;
@@ -1005,6 +1015,12 @@ static int isp_ensure_powered_locked(H6Device *dev) {
 
 static const char *pick_setfile(uint32_t ch, uint16_t mod_id, uint32_t sf_variant, size_t *out_exact_len) {
     uint8_t vendor = (uint8_t)(mod_id >> 4);
+#ifdef SKEUSE_5S
+    if (ch == 0) {
+        *out_exact_len = 0x3438;
+        return vendor == 2 ? "IMX164_setfile_8122_01XX.bin" : "IMX164_setfile_8121_01XX.bin";
+    }
+#endif
     if (ch == 0) {
         if (sf_variant == 2) {
             if (vendor == 3) { *out_exact_len = 0x3fa8; return "IMX247_setfile_9613_03XX.bin"; }
@@ -1087,7 +1103,16 @@ static void choose_isp_preset(uint32_t ch, uint32_t out_w, uint32_t out_h, H6ISP
     memset(p, 0, sizeof(*p));
     /* Check if aspect ratio is roughly 16:9 (w/h > 1.55) */
     int is_16x9 = (out_w * 100 > out_h * 155);
-    if (ch == 0 && out_w == 4032) {
+#ifdef SKEUSE_5S
+    if (ch == 0) {
+        /* IMX164: 0 = 3264x2448, 1 = 3264x1836, 2 = 1632x1224 binned, 3 = 1632x916 binned */
+        p->cfg_idx   = out_w == H6_FULL_W ? 0 : !is_16x9 ? 2 : out_w <= 1280 ? 3 : 1;
+        p->sc_crop_w = p->cfg_idx <= 1 ? 3264 : 1632;
+        p->sc_crop_h = p->cfg_idx == 0 ? 2448 : p->cfg_idx == 1 ? 1836 : p->cfg_idx == 2 ? 1224 : 916;
+        return;
+    }
+#endif
+    if (ch == 0 && out_w == H6_FULL_W) {
         p->cfg_idx = 7;
         p->sc_crop_w = 4032;
         p->sc_crop_h = 3024;
@@ -1309,6 +1334,9 @@ static int h6_is_6s(void) {
 }
 
 static int rear_needs_rotate180(void) {
+#ifdef SKEUSE_5S
+    return 0;
+#endif
     return !h6_is_6s();                     /* rear module mounted the other way on the 6s */
 }
 
@@ -1329,9 +1357,9 @@ static int start_sweep(H6Stream *st) {
  * screens, with separate entry and recovery thresholds for stability. */
 static unsigned rear_bias(const uint8_t *y, size_t stride, unsigned current) {
     unsigned clipped = 0, bright = 0, samples = 0;
-    if (!y || stride < 4032) return current;
-    for (unsigned r = 12; r < 3024; r += 25) {
-        for (unsigned x = 12; x < 4032; x += 25) {
+    if (!y || stride < H6_FULL_W) return current;
+    for (unsigned r = 12; r < H6_FULL_H; r += 25) {
+        for (unsigned x = 12; x < H6_FULL_W; x += 25) {
             unsigned v = y[r * stride + x];
             clipped += v >= 251;
             bright += v >= 226;
@@ -1399,7 +1427,7 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
 
     if (result == 0 && slot->pb && st->active_fmt_desc) {
         H6BufferSlot *preview = slot;
-        if (st->out_w == 4032) {
+        if (st->out_w == H6_FULL_W) {
             if (st->rear_target && st->ae_enabled && !st->ae_locked &&
                 !st->still_pending && st->frame_count % 10 == 0 &&
                 slot->surf && !p_IOSurfaceLock(slot->surf, 1, NULL)) {
@@ -1465,7 +1493,7 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
             CMSampleBufferRef still_sbuf = NULL;
             CVPixelBufferRef photo_pb = NULL;
             CMVideoFormatDescriptionRef photo_desc = NULL;
-            if (st->out_w == 4032) {
+            if (st->out_w == H6_FULL_W) {
                 CFMutableDictionaryRef attrs = dict_create();
                 CFMutableDictionaryRef props = dict_create();
                 p_CFDictionarySetValue(attrs, *p_kCVPixelBufferIOSurfacePropertiesKey, props);
@@ -1474,7 +1502,7 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
                 p_CFRelease(attrs);
                 IOSurfaceRef target = photo_pb ? p_CVPixelBufferGetIOSurface(photo_pb) : NULL;
                 if (target) {
-                    convert_nv12_to_bgra(slot->surf, target, 3264, 2448, 4032, 3024, rear_needs_rotate180());
+                    convert_nv12_to_bgra(slot->surf, target, 3264, 2448, H6_FULL_W, H6_FULL_H, rear_needs_rotate180());
                     alloc = p_CMVideoFormatDescriptionCreateForImageBuffer(NULL, photo_pb, &photo_desc);
                 }
                 h6log("[h6isp] 3264x2448 still ready=%d err=%d\n", photo_desc != NULL, (int)alloc);
@@ -1553,8 +1581,8 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
     bool photo = st->channel == 0 && out_w == 640 && out_h == 480;
     int slots = photo ? 4 : H6_NUM_SLOTS;
     if (photo) {
-        out_w = 4032;
-        out_h = 3024;
+        out_w = H6_FULL_W;
+        out_h = H6_FULL_H;
     }
     st->out_w      = out_w;
     st->out_h      = out_h;
@@ -1789,7 +1817,7 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
                 c200 = {0, 0x0200, 0, st->channel};
             isp_send_cmd(dev->conn, &c200, sizeof(c200), "EnableAE");
-            if (st->channel == 0 && out_w == 4032 && out_h == 3024) {
+            if (st->channel == 0 && out_w == H6_FULL_W && out_h == H6_FULL_H) {
                 /* Rear full-resolution path. Neutral is 256, target ~-0.7 EV. */
                 uint32_t bias[5] = {0, 0x0204, 0, 158, 0};
                 if (!isp_send_cmd(dev->conn, bias, sizeof(bias), "RearExposureBias"))
