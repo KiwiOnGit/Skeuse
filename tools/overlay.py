@@ -236,7 +236,7 @@ def make(a):
             e["how"], e["src"] = "copy", "ios10:" + i10.hashes[h]
             return "copy10"
         sp = os.path.join(ios6, n)
-        if os.path.isfile(sp) and not os.path.islink(sp):
+        if os.path.isfile(sp) and not os.path.islink(sp) and os.stat(sp).st_mode & 0o004:   # apply can't read the rest
             try:
                 b = read(sp)
             except OSError:
@@ -408,7 +408,8 @@ def apply(a):
             os.makedirs(os.path.dirname(p), exist_ok=True)
             how = e["how"]
             if how == "same":
-                pass
+                if not os.path.isfile(p):
+                    raise SystemExit("stock file missing from the iOS 6 image: " + e["p"] + " (unreadable? needs a rebuilt overlay)")
             else:
                 if how == "whole":
                     data = blobs[e["blob"]]

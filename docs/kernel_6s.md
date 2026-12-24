@@ -51,7 +51,14 @@ used in the target are split where no branch crosses and moved into free gaps. O
 
 On an iPhone 6s (N71AP, Samsung A9) with the n71 patch: iOS 6.1.4 boots with a live SEP (see
 `sep_live_boot_6s.md`), reaches Setup and the home screen, and touch, Wi-Fi, both cameras, Bluetooth audio and Voice Memos work. Cellular
-does not work yet. The n71m patch was made the same way but has not been booted: I have no TSMC 6s.
+does not work yet.
+
+The n71m patch (TSMC A9, N71mAP) was made the same way and has now also been booted, on a separate unit:
+iOS 6.1.4 reaches the home screen, and touch, Wi-Fi and both cameras work. The rear camera is
+right-way-up, which confirms `rear_needs_rotate180()` reads N71mAP correctly (see `sep_live_boot_6s.md`).
+Cellular does not work (same as N71AP). Booted with hacktivation via Skeuse Manager; a real activation,
+Bluetooth and audio were not separately checked on this unit. (User report, not the maintainer's own TSMC
+hardware.)
 
 ## iPhone 6s Plus
 
