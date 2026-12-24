@@ -2,7 +2,7 @@
 
 **Legacy iOS versions on A9**
 
-Skeuse runs **iOS 6.1.4** on the **iPhone SE (1st generation)** and **iPhone 6s**. The iPhone SE also runs **iOS 7.1.2**.
+Skeuse runs **iOS 6.1.4** on the **iPhone SE (1st generation)**, the **iPhone 6s** and the **iPhone 6s Plus**. The iPhone SE also runs **iOS 7.1.2**.
 
 ---
 
@@ -20,19 +20,20 @@ Use **[Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager)**: it downloa
 |---|---|---|---|
 | iPhone SE (1st gen, `n69` / `iPhone8,4`) | A9 | iOS 6.1.4, iOS 7.1.2 | Supported |
 | iPhone 6s (`n71` / `iPhone8,1`) | A9 | iOS 6.1.4 | [Tested on N71AP](docs/kernel_6s.md#tested), N71mAP untested |
+| iPhone 6s Plus (`n66` / `iPhone8,2`) | A9 | iOS 6.1.4 | [Tested on N66AP](docs/kernel_6s.md#iphone-6s-plus), N66mAP untested |
 | Additional devices & processors | — | — | Planned |
 
 ---
 
 ## What is this?
 
-The iPhone SE and iPhone 6s shipped with iOS 9. Skeuse runs older versions of iOS on their A9 hardware.
+The iPhone SE, iPhone 6s and iPhone 6s Plus shipped with iOS 9. Skeuse runs older versions of iOS on their A9 hardware.
 
 - **Kernel:** the iOS 10.2.1 `arm64` kernelcache for each device, patched at boot (`tools/patch_kernelcache_p28.py`, `p29`, `p30`, `p31_touch`, plus `tools/make_ios7_kernel.py` for iOS 7) so it can host 32-bit legacy iOS userlands: commpage and shared region compatibility, code-signing relaxations, 4K-on-16K memory handling, sandbox/AMFI compatibility, HID/multitouch power control, `IOSurfaceAccelerator` & `IOMobileFramebuffer` swap translation, `AppleKeyStore` shims, and more.
 - **Userland:** real iOS 6.1.4 (`tools/prepare_se_rootfs.sh`) or iOS 7.1.2 (`tools/prepare_se_rootfs_7.sh`) root filesystems with 16K-aligned dyld shared caches.
 - **Glue:** small on-device daemons and shims in `tools/ondevice/` (including `tools/ondevice/ios7/`) that bridge modern hardware and services to legacy iOS.
 
-Both phones require a tethered boot. Use Skeuse Manager to start the phone after each power-off.
+All devices require a tethered boot. Use Skeuse Manager to start the phone after each power-off.
 
 ---
 
@@ -58,6 +59,8 @@ Verified on a real iPhone SE (1st gen) unless marked otherwise.
 | Cellular, iCloud/iMessage, Siri, App Store, AirDrop | in progress | in progress |
 
 **iPhone 6s (iOS 6.1.4)** — The [N71AP test phone](docs/sep_live_boot_6s.md) reached the home screen. Touch, Wi-Fi, Bluetooth (including audio on the Murata module), both cameras and Voice Memos work. Cellular doesn't work.
+
+**iPhone 6s Plus (iOS 6.1.4)** — The N66AP test phone reached Setup and the home screen. Touch, Wi-Fi, Bluetooth, the speaker and microphone, the full-screen layout, artwork, Settings, Photos, the full-width keyboard, the battery and charging indicator, the compass and both cameras work; the LED flash fires for photos and as a video light while recording. Vibration doesn't work. Cellular doesn't work; the gyroscope is untested.
 
 The full, dated lists live in [WORKING.md](WORKING.md) (what works), [TODO.md](TODO.md) (what does not), and [docs/ios7_port.md](docs/ios7_port.md) (iOS 7 bring-up notes).
 
@@ -100,7 +103,7 @@ credits.md              third-party project attributions
 
 ## Quick start
 
-For the **iPhone 6s**, use Skeuse Manager with `SKEUSE_REPO` pointing to this checkout. See the [6s kernel patch notes](docs/kernel_6s.md) for the required files.
+For the **iPhone 6s** and **iPhone 6s Plus**, use Skeuse Manager. See the [6s kernel patch notes](docs/kernel_6s.md) for the kernel files.
 
 ## Manual builds for iPhone SE
 

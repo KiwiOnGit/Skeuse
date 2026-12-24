@@ -4,10 +4,12 @@ The iPhone 6s (iPhone8,1) runs the same Skeuse kernel patch as the iPhone SE, po
 the 6s's two boards with `tools/port_kernel_n71.py`. The tool and the SE patch are all you need: the 6s patches are
 made from the SE's `skeuse-kernel.delta`, so they are release files like `skeuse-kernel-n69u.delta`, not files in git.
 
+The iPhone 6s Plus (iPhone8,2) uses the same two release files (see [iPhone 6s Plus](#iphone-6s-plus) below).
+
 | Release file | release.json key | Applies to (from `iPhone_4.7_10.2.1_14D27_Restore.ipsw`) |
 |---|---|---|
-| `skeuse-kernel-n71.delta` | `kernel_n71` | `kernelcache.release.n71` (Samsung A9, N71AP) |
-| `skeuse-kernel-n71m.delta` | `kernel_n71m` | `kernelcache.release.n71m` (TSMC A9, N71mAP) |
+| `skeuse-kernel-n71.delta` | `kernel_n71` | `kernelcache.release.n71` (Samsung A9, N71AP) and `kernelcache.release.n66` (Samsung A9, N66AP, 6s Plus) |
+| `skeuse-kernel-n71m.delta` | `kernel_n71m` | `kernelcache.release.n71m` (TSMC A9, N71mAP) and `kernelcache.release.n66m` (TSMC A9, N66mAP, 6s Plus) |
 
 Skeuse Manager downloads them with the rest of the release when release.json lists them (same `name`, `sha256`,
 `size` entries as `kernel_n69u`). Releases without them still work for the SE.
@@ -57,3 +59,26 @@ right-way-up, which confirms `rear_needs_rotate180()` reads N71mAP correctly (se
 Cellular does not work (same as N71AP). Booted with hacktivation via Skeuse Manager; a real activation,
 Bluetooth and audio were not separately checked on this unit. (User report, not the maintainer's own TSMC
 hardware.)
+
+## iPhone 6s Plus
+
+The 6s Plus kernelcaches are in Apple's `iPhone_5.5_10.2.1_14D27_Restore.ipsw`: `kernelcache.release.n66` (N66AP,
+Samsung A9) and `kernelcache.release.n66m` (N66mAP, TSMC A9). They are the same kernel as the 6s's: the stock n66 and
+n71 files have the same size and are byte-identical except for `__PRELINK_INFO` (the kext prelink metadata, 199426
+bytes in 5725 runs; the first difference is at 0x16213e2). Running the porter on n66 / n66m produces the same files
+as n71 / n71m, byte for byte (same sha256s as the table above), so no extra release files are needed:
+
+    unzip -p iPhone_5.5_10.2.1_14D27_Restore.ipsw kernelcache.release.n66 > n66.im4p    # and .n66m
+    for k in n66 n66m; do pyimg4 im4p extract -i $k.im4p -o $k.raw; done
+    for t in n66 n66m; do
+      python3 tools/port_kernel_n71.py --stock-n69 n69.raw --stock-target $t.raw \
+        --delta skeuse-kernel.delta --out skeuse-kernel-$t.delta --target $t
+    done
+
+Booted on N66AP (Samsung A9): iOS 6.1.4 reaches Setup and the home screen, and touch, the display, Wi-Fi, Bluetooth, the
+speaker and microphone, artwork, Settings, Photos, the keyboard, the battery and charging indicator, the compass and both
+cameras work; the LED flash fires for photos and as a video light while recording (tools/skeuse_torchfix.c supplies the
+thermal level Celestial's torch gate asks for). Vibration does not work and the gyroscope is untested.
+Cellular does not work yet. The n66m patch was made the same way but
+has not been booted: I have no TSMC 6s Plus. The board ids are 0x8000/0x06 (n66ap) and 0x8003/0x06 (n66map) from the
+10.2.1 BuildManifest.
