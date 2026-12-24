@@ -27,13 +27,13 @@ Use **[Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager)**: it downloa
 
 ## What is this?
 
-The iPhone SE and iPhone 6s shipped with iOS 9. Skeuse runs older versions of iOS on their A9 hardware.
+The iPhone SE, iPhone 6s and iPhone 6s Plus shipped with iOS 9. Skeuse runs older versions of iOS on their A9 hardware.
 
 - **Kernel:** the iOS 10.2.1 `arm64` kernelcache for each device, patched at boot (`tools/patch_kernelcache_p28.py`, `p29`, `p30`, `p31_touch`, plus `tools/make_ios7_kernel.py` for iOS 7) so it can host 32-bit legacy iOS userlands: commpage and shared region compatibility, code-signing relaxations, 4K-on-16K memory handling, sandbox/AMFI compatibility, HID/multitouch power control, `IOSurfaceAccelerator` & `IOMobileFramebuffer` swap translation, `AppleKeyStore` shims, and more.
 - **Userland:** real iOS 6.1.4 (`tools/prepare_se_rootfs.sh`) or iOS 7.1.2 (`tools/prepare_se_rootfs_7.sh`) root filesystems with 16K-aligned dyld shared caches.
 - **Glue:** small on-device daemons and shims in `tools/ondevice/` (including `tools/ondevice/ios7/`) that bridge modern hardware and services to legacy iOS.
 
-Both phones require a tethered boot. Use Skeuse Manager to start the phone after each power-off.
+All devices require a tethered boot. Use Skeuse Manager to start the phone after each power-off.
 
 ---
 
@@ -103,7 +103,7 @@ credits.md              third-party project attributions
 
 ## Quick start
 
-For the **iPhone 6s**, use Skeuse Manager with `SKEUSE_REPO` pointing to this checkout. See the [6s kernel patch notes](docs/kernel_6s.md) for the required files.
+For the **iPhone 6s** and **iPhone 6s Plus**, use Skeuse Manager. See the [6s kernel patch notes](docs/kernel_6s.md) for the kernel files.
 
 ## Manual builds for iPhone SE
 
