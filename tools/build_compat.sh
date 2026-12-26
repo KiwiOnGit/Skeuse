@@ -20,8 +20,8 @@
 set -e
 cd "$(dirname "$0")"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-for f in skeuse_enhancements skeuse_ios7api skeuse_sbfix skeuse_mtpower skeuse_appstore skeuse_ca_flush skeuse_weather skeuse_stocks skeuse_veteris skeuse_tweaks skeuse_camtrace skeuse_maps skeuse_facetime skeuse_model5 skeuse_music libSkeuSE2FA libSkeuSESafari skeuse_compat skeuse_mtlc_client skeuse_gl_rowbytes skeuse_eagl_queue skeuse_iosurface_align skeuse_prof skeuse_swaptrace skeuse_akslock; do
-  xcrun clang -target armv7s-apple-ios6.0 -O1 -marm -fblocks -fno-stack-protector -Wall ${SKEUSE_SIGNIN_TRACE:+-DSKEUSE_SIGNIN_TRACE=1} -c $f.c -o $T/$f.o 2>&1 | grep -v "incompatible-sysroot\|using sysroot" || true
+for f in skeuse_enhancements skeuse_ios7api skeuse_sbfix skeuse_mtpower skeuse_appstore skeuse_ca_flush skeuse_weather skeuse_stocks skeuse_veteris skeuse_tweaks skeuse_camtrace skeuse_maps skeuse_facetime skeuse_model5 skeuse_music libSkeuSE2FA libSkeuSESafari skeuse_webport ondevice/ios7/skeuse_mshook7 skeuse_compat skeuse_mtlc_client skeuse_gl_rowbytes skeuse_eagl_queue skeuse_iosurface_align skeuse_prof skeuse_swaptrace skeuse_akslock; do
+  xcrun clang -target armv7s-apple-ios6.0 -O1 -marm -fblocks -fno-stack-protector -Wall ${SKEUSE_SIGNIN_TRACE:+-DSKEUSE_SIGNIN_TRACE=1} -c $f.c -o $T/$(basename $f).o 2>&1 | grep -v "incompatible-sysroot\|using sysroot" || true
 done
 OUT=${1:-../deploy/se_hardware/usr/lib/libSkeuSECompat.dylib}
 xcrun ld -arch armv7s -dylib -platform_version ios 6.0 6.0 -install_name /usr/lib/libSkeuSECompat.dylib \

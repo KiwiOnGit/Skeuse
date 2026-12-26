@@ -1478,7 +1478,8 @@ static void skeuse_safari_init(void) {
     if (!open_) return;
     R.open_fn = open_;
     extern int skeuse_enh_disabled(const char *key, const char *tmp_off);
-    if (skeuse_enh_disabled("safari", OFF_PATH)) return;
+    extern int skeuse_webport_active(void);     /* skeuse_webport.c: Safari uses the Web Port tweak instead */
+    if (skeuse_enh_disabled("safari", OFF_PATH) || skeuse_webport_active()) return;
 
     static const struct { void **p; const char *n; } sym[] = {
         { (void **)&R.getClass,         "objc_getClass" },
