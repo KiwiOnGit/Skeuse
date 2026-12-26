@@ -38,6 +38,10 @@ When `skeuse-kernel.delta` changes, run the tool again and read its report. With
 words whose target it could not map (2 adrp, 24 pointers; the 25 it lists all say `target outside segments`).
 Those words keep the SE's values. The n71 kernel boots with them as they are.
 
+A `skeuse-kernel.delta` built with the `mapexec` group of `patch_kernelcache_p28.py` has one more run than those: a single
+`f9` at n69 `0x81dfe4` (Sandbox System Policy, `file-map-executable`). In the output it must land on a byte that is `ee`,
+followed by `00 ed 00`, in the target's stock kernelcache.
+
 ## How the port works
 
 The 6s kernelcache is laid out differently from the SE's throughout (unlike n69u, where one region moves). The tool
