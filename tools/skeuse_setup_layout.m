@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Fit the iOS 6 Setup screens and Settings alerts on the iPhone 6s Plus.
+// Fit the iOS 6 Setup screens and Settings alerts on the iPhone 6s family (N71/N66).
+// The 3x-panel fixes are no-ops on the 6s's 2x panel; the Setup layout hooks fix both.
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -751,9 +752,10 @@ static void hookIndexSheetFormat(void) {
     const char *process = getprogname();
     char model[32] = {0};
     size_t size = sizeof model;
-    if (sysctlbyname("hw.model", model, &size, 0, 0) || strncmp(model, "N66", 3)) return;
+    if (sysctlbyname("hw.model", model, &size, 0, 0) ||
+        (strncmp(model, "N66", 3) && strncmp(model, "N71", 3))) return;
 
-    hookSharedArtwork();   // every UIKit process on N66
+    hookSharedArtwork();   // every UIKit process on the 6s family (N71/N66)
     hookIndexSheetFormat();  // Photos camera roll thumbnail format
     hookAlbumGrid();       // Photos camera roll / Settings wallpaper picker
     _dyld_register_func_for_add_image(albumImageAdded);   // PhotoLibrary may load later (Preferences bundles)
