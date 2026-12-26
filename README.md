@@ -53,7 +53,7 @@ Verified on a real iPhone SE (1st gen) unless marked otherwise.
 | Weather & Stocks | working (live data) | working (live data) |
 | Camera (Front & Rear photo/video + audio, flashlight) | working (on-device H.264 playback WIP) | working |
 | Modern HTTPS everywhere | working (`skeuse_tlsd` BearSSL arm64) | working (`skeuse_tlsd` / `STBridge` + modern roots) |
-| Modern web browsing in Safari | working for modern sites, WIP (`skeuse_webd2` / CyberKit 616.1.12) | working for modern sites, video playback WIP (`WK26` + 16K `bmalloc` shim) |
+| Modern web browsing in Safari | working for modern sites, WIP (`skeuse_webd2` / CyberKit 616.1.12; or the third-party Web Port, `WK26`, from Cydia or with `tools/push_webport.sh`; needs a kernel with `mapexec`) | working for modern sites, video playback WIP (`WK26` + 16K `bmalloc` shim) |
 | Jailbreak: Cydia, MobileSubstrate tweaks, OpenSSH, AppSync | working | working |
 | Veteris app store & sideloaded 32-bit apps | working | working |
 | Cellular, iCloud/iMessage, Siri, App Store, AirDrop | in progress | in progress |
