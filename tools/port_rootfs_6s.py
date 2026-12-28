@@ -54,6 +54,11 @@ family (PROFILES below holds the per-device values):
      link other -568h images. Apps look up the plain name instead: Compass gets Background@2x.png (as
      prepare_se_rootfs.sh step 5b1 does for new releases). The SE asks for neither name.
 
+  10. FairPlay: let fairplayd.N41 load on this model (the SE overlay only adds iPhone8,4). Without it atc has no
+     Grappa session and every iTunes sync fails.
+  11. Touch after wake (6s): skeuse_mtwatch and its launchd job, which the release overlay does not carry.
+  12. Headphones: mute the CS42L71 output that iOS 6 cannot reach and that silences the right channel.
+
 Not done yet: AOP firmware, cellular.
 --owners: the owners.json overlay.py wrote; entries for every added file are put in it (root:wheel).
 """
@@ -101,6 +106,15 @@ BOARD_SITES = [(DSC, 0x165CC5E, "CoreLocation CLPlatformInfo"), (DSC, 0x17770E1,
                # former N42 slot. Without this match, recording sessions fail with 'nohw'.
                (VIRTUAL_AUDIO, 0x20D3D9, "VirtualAudio GetProductID")]
 N69 = b"N69\0"
+FAIRPLAYD = "System/Library/LaunchDaemons/com.apple.fairplayd.N41.plist"
+MTWATCH = "usr/libexec/skeuse_mtwatch"
+MTWATCH_PLIST = "System/Library/LaunchDaemons/com.skeuse.mtwatch.plist"
+# VirtualAudio.r10's stubbed Device_Codec_Aspen::InitializeANC (see Port.headphones): offset, size and sha256 of the
+# old body, and the code that replaces it (armv7s Thumb, padded with nop).
+ANC_OFF, ANC_LEN = 0x8256C, 90
+ANC_OLD_SHA256 = "5a16257a486818990aaaa36664adf391719f528007100e381558dfc9d39beaea"
+ANC_NEW = bytes.fromhex("90b501af86b0044647f26540c6f6755047f27041c6f67571052203900491059201"
+                        "2202922168896b20468847042102aacde9001203a900220023a6f174ea06b090bd") + b"\x00\xbf" * 12
 BT_DIR = "private/etc/bluetool"   # /etc is a link to private/etc; owners.json uses the real path
 BLUETOOL = "usr/sbin/BlueTool"
 # HCD images inside the 10.2.1 BlueTool (the same file in the SE's, the 6s's and the 6s Plus's 10.2.1): name, offset,
@@ -347,16 +361,7 @@ class Port:
                 continue
             if not self.dry:
                 if rel == VIRTUAL_AUDIO:
-                    # Sign a copy first so a failed signing attempt leaves the original intact.
-                    with tempfile.TemporaryDirectory() as td:
-                        tmp = os.path.join(td, "VirtualAudio")
-                        shutil.copyfile(p, tmp)
-                        with open(tmp, "r+b") as f:
-                            f.seek(off)
-                            f.write(want)
-                        subprocess.run(["codesign", "-f", "-s", "-", "--digest-algorithm=sha1,sha256",
-                                        "--preserve-metadata=identifier", tmp], check=True)
-                        shutil.copyfile(tmp, p)
+                    patch_virtual_audio(p, off, want)
                 else:
                     with open(p, "r+b") as f:
                         f.seek(off)
@@ -651,6 +656,83 @@ class Port:
             self.link(f"{COMPASS}/Background@2x.png", "Background-568h@2x.png")
             self.say("4\" artwork: Compass Background@2x.png")
 
+    # 10
+    def fairplay(self):
+        """prepare_se_rootfs.sh step 3b2 for this model. atc (iTunes sync) asks com.apple.fairplayd for its Grappa
+        device info. With no fairplayd the first request fails and leaves a FairPlay rwlock held, so atc sends no
+        Capabilities, answers RequestingSync with SyncFailed (4), and hangs on the next connection."""
+        machine = self.p["caps"][-1][:-len(".plist")]   # iPhone8,1 / iPhone8,2
+        p = self.s(FAIRPLAYD)
+        if not os.path.isfile(p):
+            self.warn(f"{FAIRPLAYD} missing; iTunes sync will not work")
+            return
+        with open(p, "rb") as f:
+            d = plistlib.load(f)
+        machines = d.setdefault("LimitLoadToHardware", {}).setdefault("machine", [])
+        if machine not in machines:
+            machines.append(machine)
+            if not self.dry:
+                with open(p, "wb") as f:
+                    plistlib.dump(d, f, fmt=plistlib.FMT_BINARY)
+        self.own(FAIRPLAYD, 0o644, stat.S_IFREG)
+        self.say(f"fairplay: fairplayd.N41 allowed on {machine}")
+
+    # 11
+    def touch_wake(self):
+        """prepare_se_rootfs.sh step 3j1: the touch controller is not power-cycled across display sleep, so
+        MultitouchHID waits for "device bootloaded" forever and touch is dead after a wake. Plugging in USB wakes
+        the screen too. Tested on the 6s only."""
+        if self.device != "6s":
+            return
+        builder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_mtwatch.sh")
+        if self.dry or not shutil.which("xcrun") or not shutil.which("codesign") or not os.path.isfile(builder):
+            self.warn("skeuse_mtwatch not built (needs a Mac with Xcode tools); touch may be dead after a wake")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "skeuse_mtwatch")
+            r = subprocess.run(["bash", builder, out], capture_output=True)
+            if r.returncode != 0 or not os.path.isfile(out):
+                self.warn("tools/build_mtwatch.sh failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
+                return
+            self.mkdirs(os.path.dirname(MTWATCH))
+            self.copy(out, MTWATCH, 0o755)
+        log = "/var/log/skeuse_mtwatch.log"
+        with open(self.s(MTWATCH_PLIST), "wb") as f:
+            plistlib.dump({"Label": "com.skeuse.mtwatch", "ProgramArguments": ["/" + MTWATCH],
+                           "EnvironmentVariables": {"DYLD_INSERT_LIBRARIES": ""}, "RunAtLoad": True,
+                           "KeepAlive": True, "ThrottleInterval": 30, "StandardOutPath": log,
+                           "StandardErrorPath": log}, f)
+        os.chmod(self.s(MTWATCH_PLIST), 0o644)
+        self.own(MTWATCH_PLIST, 0o644, stat.S_IFREG)
+        self.say("touch: skeuse_mtwatch installed")
+
+    # 12
+    def headphones(self):
+        """Right headphone channel. In AppleCS42L71Audio, whenever a mute changes, an unmuted output 5 writes its own
+        volume to the mixer register the right headphone channel uses. iOS 6 takes mute/outp/5 for the dock connector's
+        line out: Device_Codec_Aspen::SetPropertyData passes it to the accessory code and never to the codec, so it
+        stays unmuted at -62 dB. VirtualAudio.r10 stubs out InitializeANC, which runs once per codec; replace its
+        body with AudioObjectSetPropertyData(GetObjectID(), {'mute', 'outp', 5}, 0, NULL, 4, &one)."""
+        p = self.s(VIRTUAL_AUDIO)
+        if not os.path.isfile(p):
+            self.warn(f"{VIRTUAL_AUDIO} missing, headphone fix skipped")
+            return
+        with open(p, "rb") as f:
+            f.seek(ANC_OFF)
+            cur = f.read(ANC_LEN)
+        if cur == ANC_NEW:
+            self.say("headphones: already patched")
+            return
+        if hashlib.sha256(cur).hexdigest() != ANC_OLD_SHA256:
+            self.warn(f"headphones: unexpected code at 0x{ANC_OFF:x} in {VIRTUAL_AUDIO}, skipped")
+            return
+        if not shutil.which("codesign"):
+            self.warn(f"headphones: no codesign here to re-sign {VIRTUAL_AUDIO}, skipped")
+            return
+        if not self.dry:
+            patch_virtual_audio(p, ANC_OFF, ANC_NEW)
+        self.say("headphones: codec output 5 muted, right channel on")
+
     def run(self):
         self.capabilities()
         self.aliases()
@@ -663,6 +745,9 @@ class Port:
         self.iris_artwork()
         self.bluetooth()
         self.tall_artwork()
+        self.fairplay()
+        self.touch_wake()
+        self.headphones()
         if self.owners_path and not self.dry:
             tmp = self.owners_path + ".tmp"
             with open(tmp, "w") as f:
@@ -677,6 +762,19 @@ def json_load(p):
     import json
     with open(p) as f:
         return json.load(f)
+
+
+def patch_virtual_audio(path, off, data):
+    """Write data at off and re-sign. A copy is signed first so a failed attempt leaves the original intact."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = os.path.join(td, "VirtualAudio")
+        shutil.copyfile(path, tmp)
+        with open(tmp, "r+b") as f:
+            f.seek(off)
+            f.write(data)
+        subprocess.run(["codesign", "-f", "-s", "-", "--digest-algorithm=sha1,sha256",
+                        "--preserve-metadata=identifier", tmp], check=True)
+        shutil.copyfile(tmp, path)
 
 
 def resign(path):
