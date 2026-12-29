@@ -19,6 +19,7 @@
  * com.apple.mobile.lockdown.plist (see prepare_se_rootfs.sh). */
 #include <CoreFoundation/CoreFoundation.h>
 #include <string.h>
+#include <sys/stat.h>
 
 extern CFTypeRef MGCopyAnswer(CFStringRef key);
 
@@ -35,3 +36,8 @@ static CFTypeRef skeuse_MGCopyAnswer(CFStringRef key) {
 __attribute__((used)) static const struct { const void *r, *o; }
 _skeuse_interpose_mg __attribute__((section("__DATA,__interpose"))) =
     { (const void *)skeuse_MGCopyAnswer, (const void *)MGCopyAnswer };
+
+/* lockdownd binds /var/run/lockdown/checkin.<N> under its inherited umask, so agents that run as mobile
+ * (installation_proxy, house_arrest, springboardservices, mobilesync) cannot connect to it and every
+ * StartService for them ends in a 15 s checkin timeout. */
+__attribute__((constructor)) static void skeuse_checkin_umask(void) { umask(0); }
