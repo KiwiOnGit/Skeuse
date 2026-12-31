@@ -1168,8 +1168,8 @@ static void radio_stability(void) {
     static const uint8_t ipv6tmp_new[] = { 0x1f, 0x20, 0x03, 0xd5 }; /* nop */
     static const uint8_t evall_old[]   = { 0xc0, 0x01, 0x00, 0x54 }; /* b.eq 0x1006dbecc */
     static const uint8_t evall_new[]   = { 0x0e, 0x00, 0x00, 0x14 }; /* b 0x1006dbecc */
-    static const uint8_t callkey_old[8] = "kCTCallP";
-    static const uint8_t callkey_new[8] = "kCTCall\0";
+    static const uint8_t callkey_old[8] = { 'k', 'C', 'T', 'C', 'a', 'l', 'l', 'P' };
+    static const uint8_t callkey_new[8] = { 'k', 'C', 'T', 'C', 'a', 'l', 'l', 0 };
     static const uint8_t sia_old[16] = {
         0xfc, 0x6f, 0xba, 0xa9, 0xfa, 0x67, 0x01, 0xa9,
         0xf8, 0x5f, 0x02, 0xa9, 0xf6, 0x57, 0x03, 0xa9
