@@ -7,7 +7,8 @@
   port_kernel_n69u.py --stock-n69 N69.raw --stock-n69u N69U.raw --delta kernel.delta --out kernel-n69u.delta
 
 Both kernelcaches have the same layout, but one kext region (about 0xafc000-0x115a000 in the file) sits 0x5000
-higher in n69u. Every patched word is written at the matching place, and the branches that cross that region
+higher in n69u, and some __PRELINK_TEXT kexts (sandbox.kext, -0x80) sit elsewhere too. Every patched word is
+written at the matching place, and the branches that cross that region
 (kext <-> code cave) are re-encoded so they still land on the same code. Raw = pyimg4 im4p extract output."""
 import argparse
 import os
@@ -115,6 +116,21 @@ def main():
             raise SystemExit("no match for %#x in the n69u kernel" % o)
         return v
 
+    def place(o):
+        """n69u offset of the n69 patch word at o. CODE words follow shift(); elsewhere the stock word is at the
+        same offset, except in __PRELINK_TEXT where some kexts (sandbox.kext, -0x80) are laid out elsewhere: there
+        the stock bytes s[o:o+8] are looked up in n69u and must be unique."""
+        o2 = o + shift(o)
+        if CODE[0] <= o < CODE[1] or u[o2:o2 + 4] == s[o:o + 4]:
+            return o2
+        hits, i = [], u.find(s[o:o + 8])
+        while i >= 0:
+            hits.append(i)
+            i = u.find(s[o:o + 8], i + 1)
+        if len(hits) != 1:
+            raise SystemExit("n69u: patch site %#x not found (%d matches)" % (o, len(hits)))
+        return hits[0]
+
     out = bytearray(u)
     words = set()
     for b, e in overlay.runs_delta(s, p):
@@ -128,7 +144,7 @@ def main():
     moved = 0
     for o in sorted(words - skip):
         ow, nw = struct.unpack_from("<I", s, o)[0], struct.unpack_from("<I", p, o)[0]
-        o2 = o + shift(o)
+        o2 = place(o)
         uw = struct.unpack_from("<I", u, o2)[0]
         if uw != ow and mask(uw) != mask(ow):
             raise SystemExit("n69u differs from n69 at the patch site %#x" % o)
