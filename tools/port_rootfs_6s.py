@@ -58,6 +58,12 @@ family (PROFILES below holds the per-device values):
      Grappa session and every iTunes sync fails.
   11. Touch after wake (6s): skeuse_mtwatch and its launchd job, which the release overlay does not carry.
   12. Headphones: mute the CS42L71 output that iOS 6 cannot reach and that silences the right channel.
+  13. Touch ID: the SE's iOS 10.2.1 biometrickitd + AppleMesaLib.plugin are byte-identical on the 6s. Installs what
+     tools/touchid/build_touchid.sh put in tools/touchid/out (same files as prepare_se_rootfs.sh step 5c2); skipped
+     with a warning if it has not been run.
+  14. Taptic Engine vibration: libSkeuSE6sVibe.dylib built from tools/ondevice/skeuse_6s_vibe.c and injected into
+     com.apple.mediaserverd.plist (bridges system vibration calls to audio-actuator / CS35L19/CS35L21).
+     Off switch: /private/var/tmp/skeuse_no_vibe.
 
 Not done yet: AOP firmware, cellular.
 --owners: the owners.json overlay.py wrote; entries for every added file are put in it (root:wheel).
@@ -80,6 +86,8 @@ FS_DYLIB = "SkeuseFullScreen.dylib"
 FS_PLIST = "SkeuseFullScreen.plist"
 TF_DYLIB = "SkeuseTorchFix.dylib"      # 6s-family mediaserverd tweak (video-recording torch)
 TF_PLIST = "SkeuseTorchFix.plist"
+VIBE_DYLIB = "libSkeuSE6sVibe.dylib"
+MEDIASERVERD_PLIST = "System/Library/LaunchDaemons/com.apple.mediaserverd.plist"
 SKEUSE_PANE = "Applications/Preferences.app/Skeuse.plist"
 MT = "System/Library/Frameworks/MediaToolbox.framework"
 TUN = "Library/Audio/Tunings"
@@ -733,6 +741,81 @@ class Port:
             patch_virtual_audio(p, ANC_OFF, ANC_NEW)
         self.say("headphones: codec output 5 muted, right channel on")
 
+    def inject_dylib(self, plist_rel, dylib_path):
+        """Append dylib_path to EnvironmentVariables.DYLD_INSERT_LIBRARIES in a LaunchDaemon plist."""
+        path = self.s(plist_rel)
+        if not os.path.isfile(path):
+            self.warn(f"{plist_rel} missing, skipped injecting {dylib_path}")
+            return False
+        with open(path, "rb") as f:
+            pl = plistlib.load(f)
+        env = pl.setdefault("EnvironmentVariables", {})
+        cur = env.get("DYLD_INSERT_LIBRARIES", "")
+        libs = [x for x in cur.split(":") if x]
+        if dylib_path not in libs:
+            libs.append(dylib_path)
+            env["DYLD_INSERT_LIBRARIES"] = ":".join(libs)
+            if not self.dry:
+                with open(path, "wb") as f:
+                    plistlib.dump(pl, f, fmt=plistlib.FMT_BINARY)
+        return True
+
+    # 13
+    def touchid(self):
+        """Touch ID, as prepare_se_rootfs.sh step 5c2 does for the SE, from tools/touchid/out."""
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out, daemon = os.path.join(repo, "tools", "touchid", "out"), os.path.join(repo, "tools", "touchid", "daemon")
+        need = ["skeuse_biometrickitd10", "skeuse_touchidd", "tidctl"]
+        if not all(os.path.isfile(os.path.join(out, n)) for n in need) or not os.path.isdir(os.path.join(out, "AppleMesaLib.plugin")):
+            self.warn("Touch ID not built (run tools/touchid/build_touchid.sh); skipped")
+            return
+        for n in ("usr/libexec", "usr/bin", "usr/share/skeuse", "private/var/skeuse", "private/var/skeuse/biometrickitd10",
+                  "System/Library/LaunchDaemons", "System/Library/Extensions/AppleBiometricSensor.kext/PlugIns"):
+            self.mkdirs(n)
+        self.copy(os.path.join(out, "skeuse_biometrickitd10"), "usr/libexec/skeuse_biometrickitd10", 0o755)
+        self.copy(os.path.join(out, "skeuse_touchidd"), "usr/libexec/skeuse_touchidd", 0o755)
+        self.copy(os.path.join(out, "tidctl"), "usr/bin/tidctl", 0o755)
+        plugin = "System/Library/Extensions/AppleBiometricSensor.kext/PlugIns/AppleMesaLib.plugin"
+        if not self.dry and os.path.isdir(self.s(plugin)):
+            shutil.rmtree(self.s(plugin))
+        for root, dirs, files in os.walk(os.path.join(out, "AppleMesaLib.plugin")):
+            rel = plugin + ("/" + os.path.relpath(root, os.path.join(out, "AppleMesaLib.plugin")) if root != os.path.join(out, "AppleMesaLib.plugin") else "")
+            self.mkdirs(rel)
+            for f in files:
+                src = os.path.join(root, f)
+                self.copy(src, f"{rel}/{f}", 0o755 if os.access(src, os.X_OK) else 0o644)
+        for n in ("com.skeuse.biometrickitd10.plist", "com.skeuse.touchidd.plist"):
+            self.copy(os.path.join(daemon, n), f"System/Library/LaunchDaemons/{n}", 0o644)
+        if os.path.isfile(os.path.join(out, "touchid_ridges.txt")):
+            self.copy(os.path.join(out, "touchid_ridges.txt"), "usr/share/skeuse/touchid_ridges.txt", 0o644)
+        if os.path.isfile(os.path.join(out, "SkeuseTouchIDSB.dylib")):
+            self.mkdirs(DL)
+            for t in ("SkeuseTouchIDSB", "SkeuseTouchIDPasscode"):
+                self.copy(os.path.join(out, t + ".dylib"), f"{DL}/{t}.dylib", 0o755)
+                self.copy(os.path.join(out, t + ".plist"), f"{DL}/{t}.plist", 0o644)
+        else:
+            self.warn("Touch ID iOS 6 tweaks not built (THEOS unset when running build_touchid.sh): no Lock screen / Settings UI")
+        self.say("Touch ID: biometrickitd10 + skeuse_touchidd + AppleMesaLib.plugin + iOS 6 tweaks")
+
+    # 14
+    def taptic_vibe(self):
+        """Build and install libSkeuSE6sVibe.dylib (Taptic Engine vibration bridge in mediaserverd)."""
+        tools = os.path.dirname(os.path.abspath(__file__))
+        builder = os.path.join(tools, "build_6s_vibe.sh")
+        if self.dry or not shutil.which("xcrun") or not shutil.which("codesign") or not os.path.isfile(builder):
+            self.warn("Taptic Engine vibration not built (needs a Mac with Xcode tools); skipped")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, VIBE_DYLIB)
+            r = subprocess.run(["bash", builder, out], capture_output=True)
+            if r.returncode != 0 or not os.path.isfile(out):
+                self.warn("tools/build_6s_vibe.sh failed: " + (r.stderr or b"").decode(errors="replace")[-200:])
+                return
+            self.mkdirs("usr/lib")
+            self.copy(out, f"usr/lib/{VIBE_DYLIB}", 0o755)
+        if self.inject_dylib(MEDIASERVERD_PLIST, f"/usr/lib/{VIBE_DYLIB}"):
+            self.say(f"vibration: /usr/lib/{VIBE_DYLIB} -> {MEDIASERVERD_PLIST} (iPhone 6s Taptic Engine)")
+
     def run(self):
         self.capabilities()
         self.aliases()
@@ -748,6 +831,8 @@ class Port:
         self.fairplay()
         self.touch_wake()
         self.headphones()
+        self.touchid()
+        self.taptic_vibe()
         if self.owners_path and not self.dry:
             tmp = self.owners_path + ".tmp"
             with open(tmp, "w") as f:
