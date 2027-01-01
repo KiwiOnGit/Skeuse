@@ -39,6 +39,10 @@
 typedef const void *CFTypeRef;
 #define TDIR "/Library/MobileSubstrate/DynamicLibraries"
 void skeuse_ms_patch_msh(void);   /* skeuse_veteris.c */
+/* skeuse_webport.c and ondevice/ios7/skeuse_mshook7.c; the iOS 7 library does without the first */
+__attribute__((weak)) int skeuse_webport_active(void) { return 0; }
+__attribute__((weak)) const char *skeuse_webport_blocked(const char *tweak) { (void)tweak; return NULL; }
+__attribute__((weak)) void skeuse_ms_patch_msh7(void) { }
 
 static void tlog(const char *fmt, const char *a, const char *b) {
     char t[400]; int n = snprintf(t, sizeof t, "%s[%d] ", getprogname() ? getprogname() : "?", (int)getpid());
@@ -135,10 +139,20 @@ static char g_marker[200];
 static void rm_marker(void) { unlink(g_marker); }
 static void *clear_marker(void *a) { (void)a; sleep(20); unlink(g_marker); return NULL; }
 
+/* crash-loop guard: how often did this process die right after loading tweaks? 3 = load none this time */
+int skeuse_tweaks_strikes(void) {
+    snprintf(g_marker, sizeof g_marker, "/private/var/tmp/skeuse_tweaks_loading.%s", getprogname());
+    int strikes = 0, fd = open(g_marker, O_RDONLY);
+    if (fd >= 0) { char c = 0; if (read(fd, &c, 1) == 1) strikes = c - '0'; close(fd); }
+    struct stat sb;
+    if (strikes && (stat(g_marker, &sb) || time(NULL) - sb.st_mtime > 25)) strikes = 0;   /* survived last time: not a crash loop */
+    return strikes;
+}
+
 /* tweaks that must not load here: MobileSafety shows "SpringBoard crashed, safe mode" whenever Substrate's own bootstrap
  * (MobileSubstrate.dylib, not run here) has not set up MSSafeMode, and its Exit button runs `killall backboardd`, so it
  * loops; the crash-loop guard below replaces it. More names (one per line): /private/var/tmp/skeuse_tweaks_skip. */
-static int skipped(const char *name) {
+int skeuse_tweak_skipped(const char *name) {
     if (!strcmp(name, "MobileSafety")) return 1;
     int fd = open("/private/var/tmp/skeuse_tweaks_skip", O_RDONLY); if (fd < 0) return 0;
     char b[1024]; long n = read(fd, b, sizeof b - 1); close(fd); if (n <= 0) return 0;
@@ -177,26 +191,24 @@ static void skeuse_tweaks_init(void) {
         static unsigned char buf[16384]; long n = read(fd, buf, sizeof buf); close(fd);
         CFTypeRef data = n > 0 ? F.DataCreate(NULL, buf, n) : NULL;
         CFTypeRef pl = data ? F.PlistCreate(NULL, data, 0, NULL, NULL) : NULL;
-        if (pl && F.GetTypeID(pl) == F.DictTypeID() && !skipped(names[i]) && filter_ok(pl)) want[nw++] = names[i];
+        if (pl && F.GetTypeID(pl) == F.DictTypeID() && !skeuse_tweak_skipped(names[i]) && filter_ok(pl)) {
+            const char *no = skeuse_webport_blocked(names[i]);
+            if (!no) want[nw++] = names[i]; else if (*no) tlog("not loading %s: %s", names[i], no);
+        }
         if (pl) F.Release(pl);
         if (data) F.Release(data);
     }
     if (!nw) return;
 
-    /* crash-loop guard */
-    snprintf(g_marker, sizeof g_marker, "/private/var/tmp/skeuse_tweaks_loading.%s", prog);
-    int strikes = 0, fd = open(g_marker, O_RDONLY);
-    if (fd >= 0) { char c = 0; if (read(fd, &c, 1) == 1) strikes = c - '0'; close(fd); }
-    struct stat sb;
-    if (strikes && (stat(g_marker, &sb) || time(NULL) - sb.st_mtime > 25)) strikes = 0;   /* survived last time: not a crash loop */
+    int strikes = skeuse_tweaks_strikes();
     if (strikes >= 3) { tlog("SAFE MODE: died %s times right after loading tweaks; loading none", "twice", ""); unlink(g_marker); return; }
-    fd = open(g_marker, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd = open(g_marker, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd >= 0) { char c = '0' + strikes + 1; write(fd, &c, 1); close(fd); }
     atexit(rm_marker);   /* clean exits (user quits the app) never count as strikes */
     pthread_t th; if (!pthread_create(&th, NULL, clear_marker, NULL)) pthread_detach(th);
 
     void *ms = dlopen("/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate", RTLD_NOW | RTLD_GLOBAL);
-    if (ms) skeuse_ms_patch_msh(); else tlog("CydiaSubstrate: %s", dlerror(), "");
+    if (ms && skeuse_webport_active()) skeuse_ms_patch_msh7(); else if (ms) skeuse_ms_patch_msh(); else tlog("CydiaSubstrate: %s", dlerror(), "");
     for (int i = 0; i < nw; i++) {
         char lp[512]; snprintf(lp, sizeof lp, TDIR "/%s.dylib", want[i]);
         void *h = dlopen(lp, RTLD_NOW | RTLD_GLOBAL);

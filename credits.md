@@ -29,6 +29,10 @@ Thanks to everyone who filed issues and sent logs in Skeuse and Skeuse Manager: 
   - License: BSD 2-Clause License and GNU Library General Public License (LGPL) v2.1
   - Usage: Upstream open-source browser rendering and JavaScript engine.
 
+- **Web Port** (`me.lululab.wk`, tweak `WK26`) — lululab
+  - Website: https://lululab.net
+  - Usage: Optional third-party WebKit 7624 for 32-bit Safari. Not included; users install it from its own source.
+
 ---
 
 ## Other Components & Tools

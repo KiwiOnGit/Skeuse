@@ -44,6 +44,9 @@ on the wrong input fails loudly instead of corrupting the image.
            do exist (MobileSlideShow, mediaserverd) block iOS 6 IPC such as GSCapabilities shm.
        8   Apple80211 ioctls: accept iOS 6's 32-byte SIOCSA80211/SIOCGA80211 (size 0x20) by relabelling
            them as iOS 10's 32-bit 0x24 form (wifid could not power the radio on: -3903)
+       9   Sandbox System Policy: file-map-executable is allowed for every path, as in the iOS 7 kernel
+           (make_ios7_kernel.py). iOS 6 has no such check; with it no process can map code from /private/var
+           (tweak engines such as Web Port's /var/wkd). An app's own container profile still applies.
 
 Usage: patch_kernelcache_p28.py <in.raw> <out.raw> [--from p25|p26|p27]
 """
@@ -475,6 +478,9 @@ def apply_p28(k, skip=(), enable=()):
         #    unchanged from before: iOS 6 binaries never carry platform-application.
         k.patch(0xfffffff006c5e6c0, bl(0xfffffff006c5e6c0, 0xfffffff006c5e6c0 + 23656), 0xd2800000,
                 "Sandbox execve seatbelt-profiles -> none")
+    if 'mapexec' not in skip:
+        # 9. platform_sandbox op_table[13] -> node 0xf9 (allow); the upper half is op 14, unchanged
+        k.patch(0xfffffff006301fe4, 0x00ed00ee, 0x00ed00f9, "System Policy file-map-executable -> allow")
 
     if 'memstat' not in skip:
         # 8. SYS_memorystatus_control (syscall 440, 0xfffffff0073b0174):
@@ -1111,7 +1117,7 @@ def main():
     ap.add_argument("input")
     ap.add_argument("output")
     ap.add_argument("--from", dest="frm", default="p27", choices=["p25", "p26", "p27"])
-    ap.add_argument("--skip", default="", help="comma list of default groups to leave out: gtod,bsdthread,hid_ent,hid_fmt,aes,gasgauge,seatbelt,memstat,stacksnap,iosurf_sendright,iosurf_planes,wlan_scanreq,fat32,aop,wlan32")
+    ap.add_argument("--skip", default="", help="comma list of default groups to leave out: gtod,bsdthread,hid_ent,hid_fmt,aes,gasgauge,seatbelt,mapexec,memstat,stacksnap,iosurf_sendright,iosurf_planes,wlan_scanreq,fat32,aop,wlan32")
     ap.add_argument("--enable", default="", help="comma list of opt-in groups (off by default): aes_0x835,aes_bb8,aks_sel22,aks_wrap,iomfb_gamma,hw_jpeg,iosurf_accel")
     a = ap.parse_args()
     k = K(open(a.input, "rb").read())
